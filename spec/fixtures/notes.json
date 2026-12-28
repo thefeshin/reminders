@@ -1,0 +1,111 @@
+{
+  "encode": [
+    {
+      "name": "encode-empty",
+      "notes": "",
+      "expectedField": ""
+    },
+    {
+      "name": "encode-whitespace-only",
+      "notes": "   \r\n\t\r\n  ",
+      "expectedField": ""
+    },
+    {
+      "name": "encode-single-line",
+      "notes": "Check gateway metrics",
+      "expectedField": "Check gateway metrics"
+    },
+    {
+      "name": "encode-strips-trailing-spaces-keeps-leading-and-internal",
+      "notes": "  indented  line   \n\tcode\there  \t",
+      "expectedField": "  indented  line ;;     code    here"
+    },
+    {
+      "name": "encode-drops-leading-and-trailing-blank-lines",
+      "notes": "\n\n  \nFirst line\nLast line\n  \n\n",
+      "expectedField": "First line ;; Last line"
+    },
+    {
+      "name": "encode-preserves-single-blank-line",
+      "notes": "Para 1\n\nPara 2",
+      "expectedField": "Para 1 ;;  ;; Para 2"
+    },
+    {
+      "name": "encode-whitespace-line-counts-as-blank-line",
+      "notes": "Para 1\n   \t  \nPara 2",
+      "expectedField": "Para 1 ;;  ;; Para 2"
+    },
+    {
+      "name": "encode-collapses-multiple-blank-lines-to-one",
+      "notes": "Top\n\n\n\nMiddle\n  \n\t\nBottom",
+      "expectedField": "Top ;;  ;; Middle ;;  ;; Bottom"
+    },
+    {
+      "name": "encode-crlf-and-bare-cr-normalized",
+      "notes": "\r\n  \r\n  indented  line   \r\n\tcode\there  \t\r\n\r\n\r\n\r\n  end   \r   \n",
+      "expectedField": "  indented  line ;;     code    here ;;  ;;   end"
+    },
+    {
+      "name": "encode-markdown-nested-list-code-and-table",
+      "notes": "# Release\n\n- Parent\n  - Child\n\n```swift\nfunc f() {\n    print(\"  hi  \")\n}\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+      "expectedField": "# Release ;;  ;; - Parent ;;   - Child ;;  ;; ```swift ;; func f() { ;;     print(\"  hi  \") ;; } ;; ``` ;;  ;; | A | B | ;; | --- | --- | ;; | 1 | 2 |"
+    },
+    {
+      "name": "encode-unicode-persian-and-emoji",
+      "notes": "سلام دنیا 🌍\n\n  گزارش — فصل ۴  ",
+      "expectedField": "سلام دنیا 🌍 ;;  ;;   گزارش — فصل ۴"
+    }
+  ],
+  "decode": [
+    {
+      "name": "decode-empty",
+      "field": "",
+      "expectedNotes": ""
+    },
+    {
+      "name": "decode-single-chunk",
+      "field": "Check gateway metrics",
+      "expectedNotes": "Check gateway metrics"
+    },
+    {
+      "name": "decode-empty-chunk-becomes-blank-line",
+      "field": "Para 1 ;;  ;; Para 2",
+      "expectedNotes": "Para 1\n\nPara 2"
+    },
+    {
+      "name": "decode-multiple-empty-chunks-preserved",
+      "field": "a ;;  ;;  ;; b",
+      "expectedNotes": "a\n\n\nb"
+    },
+    {
+      "name": "decode-leading-separator",
+      "field": " ;; a",
+      "expectedNotes": "\na"
+    },
+    {
+      "name": "decode-trailing-separator",
+      "field": "a ;; ",
+      "expectedNotes": "a\n"
+    },
+    {
+      "name": "decode-bare-separator-only",
+      "field": " ;; ",
+      "expectedNotes": "\n"
+    },
+    {
+      "name": "decode-legacy-v1-command-chunks",
+      "field": "Intro ;; `open ~/report.html` ;; Outro",
+      "expectedNotes": "Intro\n`open ~/report.html`\nOutro"
+    },
+    {
+      "name": "decode-preserves-leading-indentation-and-internal-spaces",
+      "field": "  indented  line ;;     code    here ;;  ;;   end",
+      "expectedNotes": "  indented  line\n    code    here\n\n  end"
+    },
+    {
+      "name": "decode-tight-semicolons-without-spaces-not-split",
+      "field": "a;;b ; ; c ;;d e;; f",
+      "expectedNotes": "a;;b ; ; c ;;d e;; f"
+    }
+  ]
+}

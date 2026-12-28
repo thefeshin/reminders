@@ -1,0 +1,227 @@
+{
+  "encode": [
+    {
+      "name": "encode-empty-meta",
+      "meta": {
+        "repeat": null,
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": ""
+    },
+    {
+      "name": "encode-empty-completedAt-treated-as-empty",
+      "meta": {
+        "repeat": null,
+        "subtasks": [],
+        "completedAt": ""
+      },
+      "expectedField": ""
+    },
+    {
+      "name": "encode-completedAt-only",
+      "meta": {
+        "repeat": null,
+        "subtasks": [],
+        "completedAt": "2026-12-28 14:05"
+      },
+      "expectedField": "{\"completedAt\":\"2026-12-28 14:05\"}"
+    },
+    {
+      "name": "encode-repeat-only",
+      "meta": {
+        "repeat": { "unit": "day", "every": 3 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": "{\"repeat\":{\"every\":3,\"unit\":\"day\"}}"
+    },
+    {
+      "name": "encode-repeat-weekday-normalizes-every-to-1",
+      "meta": {
+        "repeat": { "unit": "weekday", "every": 5 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "encode-subtasks-only",
+      "meta": {
+        "repeat": null,
+        "subtasks": [
+          { "id": "k3j9x2", "title": "Buy milk", "done": false },
+          { "id": "m8n4p1", "title": "Buy bread", "done": true }
+        ],
+        "completedAt": null
+      },
+      "expectedField": "{\"subtasks\":[{\"done\":false,\"id\":\"k3j9x2\",\"title\":\"Buy milk\"},{\"done\":true,\"id\":\"m8n4p1\",\"title\":\"Buy bread\"}]}"
+    },
+    {
+      "name": "encode-all-keys-sorted-order",
+      "meta": {
+        "repeat": { "unit": "week", "every": 1 },
+        "subtasks": [
+          { "id": "k3j9x2", "title": "Buy milk", "done": false }
+        ],
+        "completedAt": "2026-12-28 14:05"
+      },
+      "expectedField": "{\"completedAt\":\"2026-12-28 14:05\",\"repeat\":{\"every\":1,\"unit\":\"week\"},\"subtasks\":[{\"done\":false,\"id\":\"k3j9x2\",\"title\":\"Buy milk\"}]}"
+    },
+    {
+      "name": "encode-slashes-not-escaped-and-unicode-raw-utf8",
+      "meta": {
+        "repeat": null,
+        "subtasks": [
+          { "id": "abc123", "title": "Tab\there\nNewline\rCR\"quote\"\\slash 🎉 خرید نان / شیر", "done": true }
+        ],
+        "completedAt": null
+      },
+      "expectedField": "{\"subtasks\":[{\"done\":true,\"id\":\"abc123\",\"title\":\"Tab\\there\\nNewline\\rCR\\\"quote\\\"\\\\slash 🎉 خرید نان / شیر\"}]}"
+    },
+    {
+      "name": "encode-control-characters-escaped",
+      "meta": {
+        "repeat": null,
+        "subtasks": [
+          { "id": "ctrl01", "title": "a\bb\fc\u0001d", "done": false }
+        ],
+        "completedAt": null
+      },
+      "expectedField": "{\"subtasks\":[{\"done\":false,\"id\":\"ctrl01\",\"title\":\"a\\bb\\fc\\u0001d\"}]}"
+    }
+  ],
+  "decode": [
+    {
+      "name": "decode-empty-string",
+      "field": "",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-empty-object",
+      "field": "{}",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-unsorted-pretty-json-canonicalizes",
+      "field": "{ \"subtasks\": [ { \"title\": \"Step 1\", \"id\": \"s1\", \"done\": true } ], \"repeat\": { \"unit\": \"month\", \"every\": 2 }, \"completedAt\": \"2026-12-28 09:00\" }",
+      "expectedMeta": {
+        "repeat": { "unit": "month", "every": 2 },
+        "subtasks": [{ "id": "s1", "title": "Step 1", "done": true }],
+        "completedAt": "2026-12-28 09:00"
+      },
+      "expectedReencoded": "{\"completedAt\":\"2026-12-28 09:00\",\"repeat\":{\"every\":2,\"unit\":\"month\"},\"subtasks\":[{\"done\":true,\"id\":\"s1\",\"title\":\"Step 1\"}]}"
+    },
+    {
+      "name": "decode-escaped-slash-accepted",
+      "field": "{\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"a\\/b\"}]}",
+      "expectedMeta": {
+        "repeat": null,
+        "subtasks": [{ "id": "s1", "title": "a/b", "done": false }],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"a/b\"}]}"
+    },
+    {
+      "name": "decode-malformed-not-json",
+      "field": "not json",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-malformed-truncated",
+      "field": "{\"repeat\":{\"every\":1",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-non-object-array",
+      "field": "[1,2,3]",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-non-object-null",
+      "field": "null",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-unknown-keys-ignored-and-known-preserved",
+      "field": "{\"futureVersion\":3,\"repeat\":{\"every\":1,\"extra\":true,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"note\":\"extra\",\"title\":\"Keep me\"}]}",
+      "expectedMeta": {
+        "repeat": { "unit": "day", "every": 1 },
+        "subtasks": [{ "id": "s1", "title": "Keep me", "done": false }],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Keep me\"}]}"
+    },
+    {
+      "name": "decode-repeat-every-zero-rejected-siblings-preserved",
+      "field": "{\"completedAt\":\"2026-12-28 10:00\",\"repeat\":{\"every\":0,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Valid\"}]}",
+      "expectedMeta": {
+        "repeat": null,
+        "subtasks": [{ "id": "s1", "title": "Valid", "done": false }],
+        "completedAt": "2026-12-28 10:00"
+      },
+      "expectedReencoded": "{\"completedAt\":\"2026-12-28 10:00\",\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Valid\"}]}"
+    },
+    {
+      "name": "decode-repeat-unknown-unit-rejected",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"fortnight\"}}",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-repeat-weekday-every-3-normalizes-to-1",
+      "field": "{\"repeat\":{\"every\":3,\"unit\":\"weekday\"}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-every-0-rejected",
+      "field": "{\"repeat\":{\"every\":0,\"unit\":\"weekday\"}}",
+      "expectedMeta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedReencoded": ""
+    },
+    {
+      "name": "decode-subtasks-filters-invalid-and-empty-id-or-title",
+      "field": "{\"subtasks\":[{\"done\":false,\"id\":\"ok1\",\"title\":\"Good\"},{\"done\":false,\"id\":\"\",\"title\":\"No ID\"},{\"done\":false,\"id\":\"notitle\",\"title\":\"\"},{\"bad\":\"object\"},\"string-elem\",{\"done\":true,\"id\":\"ok2\",\"title\":\"Also good\"}]}",
+      "expectedMeta": {
+        "repeat": null,
+        "subtasks": [
+          { "id": "ok1", "title": "Good", "done": false },
+          { "id": "ok2", "title": "Also good", "done": true }
+        ],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"subtasks\":[{\"done\":false,\"id\":\"ok1\",\"title\":\"Good\"},{\"done\":true,\"id\":\"ok2\",\"title\":\"Also good\"}]}"
+    },
+    {
+      "name": "decode-completedAt-empty-string-becomes-null",
+      "field": "{\"completedAt\":\"\",\"repeat\":{\"every\":1,\"unit\":\"year\"}}",
+      "expectedMeta": {
+        "repeat": { "unit": "year", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"year\"}}"
+    },
+    {
+      "name": "decode-wrong-type-subtasks-does-not-break-repeat",
+      "field": "{\"completedAt\":12345,\"repeat\":{\"every\":2,\"unit\":\"day\"},\"subtasks\":\"not-an-array\"}",
+      "expectedMeta": {
+        "repeat": { "unit": "day", "every": 2 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":2,\"unit\":\"day\"}}"
+    }
+  ]
+}

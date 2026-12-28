@@ -1,0 +1,389 @@
+{
+  "parseAndEncode": [
+    {
+      "name": "valid-3-fields-dated",
+      "line": "review-pr-a1b2c3\t2026-12-23 10:00\tReview PR 4821",
+      "valid": true,
+      "expected": {
+        "id": "review-pr-a1b2c3",
+        "due": "2026-12-23 10:00",
+        "title": "Review PR 4821",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "review-pr-a1b2c3\t2026-12-23 10:00\tReview PR 4821"
+    },
+    {
+      "name": "valid-3-fields-someday",
+      "line": "backlog-1\tsomeday\tClean up legacy plugin",
+      "valid": true,
+      "expected": {
+        "id": "backlog-1",
+        "due": "someday",
+        "title": "Clean up legacy plugin",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "backlog-1\tsomeday\tClean up legacy plugin"
+    },
+    {
+      "name": "valid-3-fields-free-text-due",
+      "line": "roadmap-1\tnext quarter\tReview Q2 roadmap",
+      "valid": true,
+      "expected": {
+        "id": "roadmap-1",
+        "due": "next quarter",
+        "title": "Review Q2 roadmap",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "roadmap-1\tnext quarter\tReview Q2 roadmap"
+    },
+    {
+      "name": "valid-4-fields-trailing-empty-notes",
+      "line": "empty-notes-1\t2026-12-24 09:00\tBuy milk\t",
+      "valid": true,
+      "expected": {
+        "id": "empty-notes-1",
+        "due": "2026-12-24 09:00",
+        "title": "Buy milk",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "empty-notes-1\t2026-12-24 09:00\tBuy milk"
+    },
+    {
+      "name": "valid-4-fields-legacy-v1-with-commands",
+      "line": "checkout-report\t2026-12-30 14:15\tRefresh checkout report\tCheck baseline 19.9% ;; `open ~/report.html` ;; `swift test`",
+      "valid": true,
+      "expected": {
+        "id": "checkout-report",
+        "due": "2026-12-30 14:15",
+        "title": "Refresh checkout report",
+        "notesField": "Check baseline 19.9% ;; `open ~/report.html` ;; `swift test`",
+        "notes": "Check baseline 19.9%\n`open ~/report.html`\n`swift test`",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "checkout-report\t2026-12-30 14:15\tRefresh checkout report\tCheck baseline 19.9% ;; `open ~/report.html` ;; `swift test`",
+      "expectedLegacyDetails": [
+        { "type": "text", "value": "Check baseline 19.9%" },
+        { "type": "code", "value": "open ~/report.html" },
+        { "type": "code", "value": "swift test" }
+      ]
+    },
+    {
+      "name": "valid-5-fields-notes-and-meta",
+      "line": "ops-1\t2026-12-28 09:30\tMorning ops\t## Steps ;;  ;; - Check logs\t{\"repeat\":{\"every\":1,\"unit\":\"weekday\"},\"subtasks\":[{\"done\":false,\"id\":\"st0001\",\"title\":\"Dashboard\"}]}",
+      "valid": true,
+      "expected": {
+        "id": "ops-1",
+        "due": "2026-12-28 09:30",
+        "title": "Morning ops",
+        "notesField": "## Steps ;;  ;; - Check logs",
+        "notes": "## Steps\n\n- Check logs",
+        "meta": {
+          "repeat": { "unit": "weekday", "every": 1 },
+          "subtasks": [
+            { "id": "st0001", "title": "Dashboard", "done": false }
+          ],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "ops-1\t2026-12-28 09:30\tMorning ops\t## Steps ;;  ;; - Check logs\t{\"repeat\":{\"every\":1,\"unit\":\"weekday\"},\"subtasks\":[{\"done\":false,\"id\":\"st0001\",\"title\":\"Dashboard\"}]}"
+    },
+    {
+      "name": "valid-5-fields-meta-without-notes",
+      "line": "standup-1\t2026-12-29 09:00\tDaily standup\t\t{\"repeat\":{\"every\":1,\"unit\":\"day\"}}",
+      "valid": true,
+      "expected": {
+        "id": "standup-1",
+        "due": "2026-12-29 09:00",
+        "title": "Daily standup",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": { "unit": "day", "every": 1 },
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "standup-1\t2026-12-29 09:00\tDaily standup\t\t{\"repeat\":{\"every\":1,\"unit\":\"day\"}}"
+    },
+    {
+      "name": "valid-5-fields-empty-meta-drops-trailing-tabs",
+      "line": "clean-1\t2026-12-29 09:00\tNo meta\t\t",
+      "valid": true,
+      "expected": {
+        "id": "clean-1",
+        "due": "2026-12-29 09:00",
+        "title": "No meta",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "clean-1\t2026-12-29 09:00\tNo meta"
+    },
+    {
+      "name": "valid-5-fields-malformed-meta-ignored",
+      "line": "badmeta-1\t2026-12-29 09:00\tBad meta\tSome note\tnot-json",
+      "valid": true,
+      "expected": {
+        "id": "badmeta-1",
+        "due": "2026-12-29 09:00",
+        "title": "Bad meta",
+        "notesField": "Some note",
+        "notes": "Some note",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "badmeta-1\t2026-12-29 09:00\tBad meta\tSome note"
+    },
+    {
+      "name": "valid-6-plus-fields-extra-ignored",
+      "line": "extra-1\t2026-12-29 09:00\tFuture line\tNote\t{\"repeat\":{\"every\":2,\"unit\":\"week\"}}\textra-col-6\textra-col-7",
+      "valid": true,
+      "expected": {
+        "id": "extra-1",
+        "due": "2026-12-29 09:00",
+        "title": "Future line",
+        "notesField": "Note",
+        "notes": "Note",
+        "meta": {
+          "repeat": { "unit": "week", "every": 2 },
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "extra-1\t2026-12-29 09:00\tFuture line\tNote\t{\"repeat\":{\"every\":2,\"unit\":\"week\"}}"
+    },
+    {
+      "name": "valid-unicode-emoji-persian-rtl",
+      "line": "reminder-fa0001\t2026-12-30 18:00\tخرید نان و شیر 🥖🥛 — فوری\tفروشگاه سر کوچه ;; ساعت ۶ باز است",
+      "valid": true,
+      "expected": {
+        "id": "reminder-fa0001",
+        "due": "2026-12-30 18:00",
+        "title": "خرید نان و شیر 🥖🥛 — فوری",
+        "notesField": "فروشگاه سر کوچه ;; ساعت ۶ باز است",
+        "notes": "فروشگاه سر کوچه\nساعت ۶ باز است",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "reminder-fa0001\t2026-12-30 18:00\tخرید نان و شیر 🥖🥛 — فوری\tفروشگاه سر کوچه ;; ساعت ۶ باز است"
+    },
+    {
+      "name": "valid-hash-prefix-not-a-comment",
+      "line": "#hash-id\t2026-12-30 10:00\tHash prefixed id is parsed",
+      "valid": true,
+      "expected": {
+        "id": "#hash-id",
+        "due": "2026-12-30 10:00",
+        "title": "Hash prefixed id is parsed",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        }
+      },
+      "expectedReencoded": "#hash-id\t2026-12-30 10:00\tHash prefixed id is parsed"
+    },
+    {
+      "name": "invalid-empty-line",
+      "line": "",
+      "valid": false
+    },
+    {
+      "name": "invalid-one-field",
+      "line": "only-one-field",
+      "valid": false
+    },
+    {
+      "name": "invalid-two-fields",
+      "line": "id-only\t2026-12-23 10:00",
+      "valid": false
+    },
+    {
+      "name": "invalid-empty-id",
+      "line": "\t2026-12-23 10:00\tMissing id",
+      "valid": false
+    },
+    {
+      "name": "invalid-empty-title",
+      "line": "no-title\t2026-12-23 10:00\t",
+      "valid": false
+    },
+    {
+      "name": "invalid-empty-title-with-notes",
+      "line": "no-title\t2026-12-23 10:00\t\tHas notes but no title",
+      "valid": false
+    },
+    {
+      "name": "invalid-comment-like-single-field",
+      "line": "# this is a comment without tabs",
+      "valid": false
+    }
+  ],
+  "makeLine": [
+    {
+      "name": "make-sanitizes-tabs-newlines-and-spaces",
+      "id": "  review-pr-1  ",
+      "dueRaw": "  2026-12-30   14:15\t",
+      "title": "  Review\tPR\n4821\r\nnow  ",
+      "notes": "",
+      "meta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedLine": "review-pr-1\t2026-12-30 14:15\tReview PR 4821 now"
+    },
+    {
+      "name": "make-empty-due-defaults-to-someday",
+      "id": "task-1",
+      "dueRaw": "   \t  ",
+      "title": "Undated task",
+      "notes": "  \n\t\n ",
+      "meta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedLine": "task-1\tsomeday\tUndated task"
+    },
+    {
+      "name": "make-free-text-due-preserved",
+      "id": "roadmap-1",
+      "dueRaw": "  next   quarter ",
+      "title": "Review roadmap",
+      "notes": "Bring Q1 numbers",
+      "meta": { "repeat": null, "subtasks": [], "completedAt": null },
+      "expectedLine": "roadmap-1\tnext quarter\tReview roadmap\tBring Q1 numbers"
+    },
+    {
+      "name": "make-strips-completedAt-from-active-line",
+      "id": "active-1",
+      "dueRaw": "2026-12-28 10:00",
+      "title": "Active task",
+      "notes": "Keep note",
+      "meta": { "repeat": null, "subtasks": [], "completedAt": "2026-12-28 14:05" },
+      "expectedLine": "active-1\t2026-12-28 10:00\tActive task\tKeep note"
+    },
+    {
+      "name": "make-strips-completedAt-while-keeping-subtasks",
+      "id": "active-2",
+      "dueRaw": "2026-12-28 10:00",
+      "title": "With subtasks",
+      "notes": "",
+      "meta": {
+        "repeat": null,
+        "subtasks": [{ "id": "a1b2c3", "title": "Step 1", "done": true }],
+        "completedAt": "2026-12-28 14:05"
+      },
+      "expectedLine": "active-2\t2026-12-28 10:00\tWith subtasks\t\t{\"subtasks\":[{\"done\":true,\"id\":\"a1b2c3\",\"title\":\"Step 1\"}]}"
+    },
+    {
+      "name": "make-persian-and-emoji-with-notes-and-repeat",
+      "id": "reminder-abc123",
+      "dueRaw": "2026-12-31 08:30",
+      "title": "جلسه هفتگی تیم 🚀",
+      "notes": "نکته اول\n\n- بررسی گزارش",
+      "meta": {
+        "repeat": { "unit": "week", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedLine": "reminder-abc123\t2026-12-31 08:30\tجلسه هفتگی تیم 🚀\tنکته اول ;;  ;; - بررسی گزارش\t{\"repeat\":{\"every\":1,\"unit\":\"week\"}}"
+    }
+  ],
+  "makeID": [
+    {
+      "name": "id-basic-ascii-slug",
+      "title": "  Checkout report: refresh #2!  ",
+      "existingIDs": [],
+      "suffixes": ["abc123"],
+      "expectedID": "checkout-report-refresh-2-abc123"
+    },
+    {
+      "name": "id-persian-non-ascii-fallback",
+      "title": "یادآوری خرید نان و شیر",
+      "existingIDs": [],
+      "suffixes": ["xyz789"],
+      "expectedID": "reminder-xyz789"
+    },
+    {
+      "name": "id-accented-latin-treated-as-separator",
+      "title": "Café résumé",
+      "existingIDs": [],
+      "suffixes": ["aa11bb"],
+      "expectedID": "caf-r-sum-aa11bb"
+    },
+    {
+      "name": "id-punctuation-only-fallback",
+      "title": " --- !!! ??? ",
+      "existingIDs": [],
+      "suffixes": ["000111"],
+      "expectedID": "reminder-000111"
+    },
+    {
+      "name": "id-32-char-cap-exact",
+      "title": "abcdefghijklmnopqrstuvwxyz0123456789extra",
+      "existingIDs": [],
+      "suffixes": ["s12345"],
+      "expectedID": "abcdefghijklmnopqrstuvwxyz012345-s12345"
+    },
+    {
+      "name": "id-32-char-cap-trims-trailing-hyphen",
+      "title": "a234567890123456789012345678901 nextword",
+      "existingIDs": [],
+      "suffixes": ["q9w8e7"],
+      "expectedID": "a234567890123456789012345678901-q9w8e7"
+    },
+    {
+      "name": "id-collision-retry",
+      "title": "Standup",
+      "existingIDs": ["standup-dup001", "standup-dup002"],
+      "suffixes": ["dup001", "dup002", "ok0003"],
+      "expectedID": "standup-ok0003"
+    }
+  ],
+  "parseReminders": [
+    {
+      "name": "file-sort-order-and-invalid-skip",
+      "text": "later\t2026-12-25 09:00\tChristmas\n\ninvalid-line\nsomeday\tsomeday\tSomeday\nearly\t2026-12-23 08:30\tEarly\nmid\t2026-12-23 14:00\tMid\nalpha\t0000-bad\tAlpha bad\n",
+      "expectedIDs": ["alpha", "early", "mid", "later", "someday"]
+    },
+    {
+      "name": "file-crlf-without-trailing-newline",
+      "text": "b\t2026-12-24 10:00\tSecond\r\na\t2026-12-23 09:00\tFirst",
+      "expectedIDs": ["a", "b"]
+    }
+  ]
+}

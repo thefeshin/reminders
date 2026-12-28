@@ -1,0 +1,572 @@
+{
+  "cases": [
+    {
+      "name": "empty-input",
+      "input": "",
+      "expectedBlocks": [],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "whitespace-only-input",
+      "input": "   \n\t\n  ",
+      "expectedBlocks": [],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "crlf-and-cr-line-endings",
+      "input": "# Title\r\n\r\nLine 1\rLine 2\r\n",
+      "expectedBlocks": [
+        { "type": "heading", "level": 1, "text": "Title" },
+        { "type": "paragraph", "lines": ["Line 1", "Line 2"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "headings-levels-1-to-6-and-leading-indent",
+      "input": "# H1\n ## H2\n  ### H3\n   #### H4\n##### H5\n###### H6",
+      "expectedBlocks": [
+        { "type": "heading", "level": 1, "text": "H1" },
+        { "type": "heading", "level": 2, "text": "H2" },
+        { "type": "heading", "level": 3, "text": "H3" },
+        { "type": "heading", "level": 4, "text": "H4" },
+        { "type": "heading", "level": 5, "text": "H5" },
+        { "type": "heading", "level": 6, "text": "H6" }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "heading-non-matches-become-paragraphs",
+      "input": "#not-a-heading\n####### seven hashes\n    # four-space indent",
+      "expectedBlocks": [
+        {
+          "type": "paragraph",
+          "lines": ["#not-a-heading", "####### seven hashes", "    # four-space indent"]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "heading-closing-hashes-and-empty-headings",
+      "input": "## Closed ##\n## Keep C#\n## ###\n#\n###\tTabbed",
+      "expectedBlocks": [
+        { "type": "heading", "level": 2, "text": "Closed" },
+        { "type": "heading", "level": 2, "text": "Keep C#" },
+        { "type": "heading", "level": 2, "text": "" },
+        { "type": "heading", "level": 1, "text": "" },
+        { "type": "heading", "level": 3, "text": "Tabbed" }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "paragraphs-multiline-and-blank-line-split",
+      "input": "Line 1\nLine 2\n\nSecond paragraph\n\n\nThird paragraph",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["Line 1", "Line 2"] },
+        { "type": "paragraph", "lines": ["Second paragraph"] },
+        { "type": "paragraph", "lines": ["Third paragraph"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "paragraph-interrupted-by-block-constructs",
+      "input": "Before heading\n## Heading\nBefore rule\n---\nBefore quote\n> Quoted\nBefore list\n- Item\nBefore command\n`echo hi`\nBefore image\n![Alt](https://example.com/a.png)",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["Before heading"] },
+        { "type": "heading", "level": 2, "text": "Heading" },
+        { "type": "paragraph", "lines": ["Before rule"] },
+        { "type": "rule" },
+        { "type": "paragraph", "lines": ["Before quote"] },
+        { "type": "quote", "blocks": [{ "type": "paragraph", "lines": ["Quoted"] }] },
+        { "type": "paragraph", "lines": ["Before list"] },
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [{ "text": "Item", "isTask": false, "isChecked": false, "children": [] }]
+        },
+        { "type": "paragraph", "lines": ["Before command"] },
+        { "type": "command", "command": "echo hi" },
+        { "type": "paragraph", "lines": ["Before image"] },
+        { "type": "image", "alt": "Alt", "url": "https://example.com/a.png" }
+      ],
+      "expectedCodeCommands": ["echo hi"]
+    },
+    {
+      "name": "horizontal-rules-variants-and-non-rules",
+      "input": "---\n***\n___\n   - - -\n*  *  *\n--\n-*-\n    ---",
+      "expectedBlocks": [
+        { "type": "rule" },
+        { "type": "rule" },
+        { "type": "rule" },
+        { "type": "rule" },
+        { "type": "rule" },
+        { "type": "paragraph", "lines": ["--", "-*-", "    ---"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "fenced-code-backticks-tildes-and-unclosed",
+      "input": "```swift\nif true {\n    print(\"hi\")\n}\n```\n\n~~~bash\n  echo indented\n~~~~\n\n```python\ndef unclosed():\n    return 1",
+      "expectedBlocks": [
+        { "type": "codeBlock", "language": "swift", "code": "if true {\n    print(\"hi\")\n}" },
+        { "type": "codeBlock", "language": "bash", "code": "  echo indented" },
+        { "type": "codeBlock", "language": "python", "code": "def unclosed():\n    return 1" }
+      ],
+      "expectedCodeCommands": [
+        "if true {\n    print(\"hi\")\n}",
+        "  echo indented",
+        "def unclosed():\n    return 1"
+      ]
+    },
+    {
+      "name": "fenced-code-no-language-and-empty-body-skipped-in-commands",
+      "input": "```\n```\n\n```\necho non-empty\n```",
+      "expectedBlocks": [
+        { "type": "codeBlock", "language": null, "code": "" },
+        { "type": "codeBlock", "language": null, "code": "echo non-empty" }
+      ],
+      "expectedCodeCommands": ["echo non-empty"]
+    },
+    {
+      "name": "fenced-code-indented-strips-opening-indent",
+      "input": "  ```sh\n  echo a\n    echo b\n echo c\n  ```",
+      "expectedBlocks": [
+        { "type": "codeBlock", "language": "sh", "code": "echo a\n  echo b\necho c" }
+      ],
+      "expectedCodeCommands": ["echo a\n  echo b\necho c"]
+    },
+    {
+      "name": "fenced-code-backtick-in-info-rejected-tilde-allowed",
+      "input": "```foo`bar\nnot a fence\n\n~~~foo`bar\nis a fence\n~~~",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["```foo`bar", "not a fence"] },
+        { "type": "codeBlock", "language": "foo`bar", "code": "is a fence" }
+      ],
+      "expectedCodeCommands": ["is a fence"]
+    },
+    {
+      "name": "fenced-code-longer-fence-contains-shorter-backticks",
+      "input": "````markdown\n```sh\necho nested\n```\n````",
+      "expectedBlocks": [
+        { "type": "codeBlock", "language": "markdown", "code": "```sh\necho nested\n```" }
+      ],
+      "expectedCodeCommands": ["```sh\necho nested\n```"]
+    },
+    {
+      "name": "legacy-command-vs-inline-code-and-empty-backticks",
+      "input": "Intro line\n`echo hello world`\n  `open ~/file`  \n` keep spaces `\nRun `echo inline` here\n`a` and `b`\n``",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["Intro line"] },
+        { "type": "command", "command": "echo hello world" },
+        { "type": "command", "command": "open ~/file" },
+        { "type": "command", "command": " keep spaces " },
+        { "type": "paragraph", "lines": ["Run `echo inline` here", "`a` and `b`", "``"] }
+      ],
+      "expectedCodeCommands": ["echo hello world", "open ~/file", " keep spaces "]
+    },
+    {
+      "name": "unordered-list-mixed-markers-and-empty-item",
+      "input": "- one\n* two\n+ three\n-\tfour\n- ",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            { "text": "one", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "two", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "three", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "four", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "bare-dash-without-space-is-paragraph",
+      "input": "-\n-nospace",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["-", "-nospace"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "ordered-list-dot-paren-zero-and-mixed-delimiters",
+      "input": "3. third\n4) fourth\n\n0. zero",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": true,
+          "start": 3,
+          "items": [
+            { "text": "third", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "fourth", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "zero", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "ordered-list-9-digit-vs-10-digit",
+      "input": "123456789. valid nine\n1234567890. too many digits",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": true,
+          "start": 123456789,
+          "items": [
+            { "text": "valid nine", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        },
+        { "type": "paragraph", "lines": ["1234567890. too many digits"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "task-items-unordered-ordered-empty-and-non-task",
+      "input": "- [ ] todo\n- [x] done\n- [X] upper done\n- [ ]\n- [ ]no-space\n- [-] not-task\n1. [x] ordered task",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            { "text": "todo", "isTask": true, "isChecked": false, "children": [] },
+            { "text": "done", "isTask": true, "isChecked": true, "children": [] },
+            { "text": "upper done", "isTask": true, "isChecked": true, "children": [] },
+            { "text": "", "isTask": true, "isChecked": false, "children": [] },
+            { "text": "[ ]no-space", "isTask": false, "isChecked": false, "children": [] },
+            { "text": "[-] not-task", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        },
+        {
+          "type": "list",
+          "ordered": true,
+          "start": 1,
+          "items": [
+            { "text": "ordered task", "isTask": true, "isChecked": true, "children": [] }
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "nested-list-three-levels",
+      "input": "- level 1\n  - level 2\n    - level 3\n  - level 2b\n- level 1b",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            {
+              "text": "level 1",
+              "isTask": false,
+              "isChecked": false,
+              "children": [
+                {
+                  "type": "list",
+                  "ordered": false,
+                  "start": null,
+                  "items": [
+                    {
+                      "text": "level 2",
+                      "isTask": false,
+                      "isChecked": false,
+                      "children": [
+                        {
+                          "type": "list",
+                          "ordered": false,
+                          "start": null,
+                          "items": [
+                            { "text": "level 3", "isTask": false, "isChecked": false, "children": [] }
+                          ]
+                        }
+                      ]
+                    },
+                    { "text": "level 2b", "isTask": false, "isChecked": false, "children": [] }
+                  ]
+                }
+              ]
+            },
+            { "text": "level 1b", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "nested-mixed-ordered-inside-unordered-with-child-blocks",
+      "input": "- Parent\n  1. First step\n     ```sh\n     echo step1\n     ```\n  2. Second step\n\n  Child paragraph\n  `child cmd`\n- Next sibling",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            {
+              "text": "Parent",
+              "isTask": false,
+              "isChecked": false,
+              "children": [
+                {
+                  "type": "list",
+                  "ordered": true,
+                  "start": 1,
+                  "items": [
+                    {
+                      "text": "First step",
+                      "isTask": false,
+                      "isChecked": false,
+                      "children": [
+                        { "type": "codeBlock", "language": "sh", "code": "echo step1" }
+                      ]
+                    },
+                    { "text": "Second step", "isTask": false, "isChecked": false, "children": [] }
+                  ]
+                },
+                { "type": "paragraph", "lines": ["Child paragraph"] },
+                { "type": "command", "command": "child cmd" }
+              ]
+            },
+            { "text": "Next sibling", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        }
+      ],
+      "expectedCodeCommands": ["echo step1", "child cmd"]
+    },
+    {
+      "name": "list-ended-by-non-indented-paragraph",
+      "input": "- item one\ncontinuation without indent",
+      "expectedBlocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            { "text": "item one", "isTask": false, "isChecked": false, "children": [] }
+          ]
+        },
+        { "type": "paragraph", "lines": ["continuation without indent"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "quotes-nested-and-rich-blocks",
+      "input": "> ## Quoted heading\n> outer\n> > inner\n> > `nested cmd`\n> - quoted item",
+      "expectedBlocks": [
+        {
+          "type": "quote",
+          "blocks": [
+            { "type": "heading", "level": 2, "text": "Quoted heading" },
+            { "type": "paragraph", "lines": ["outer"] },
+            {
+              "type": "quote",
+              "blocks": [
+                { "type": "paragraph", "lines": ["inner"] },
+                { "type": "command", "command": "nested cmd" }
+              ]
+            },
+            {
+              "type": "list",
+              "ordered": false,
+              "start": null,
+              "items": [
+                { "text": "quoted item", "isTask": false, "isChecked": false, "children": [] }
+              ]
+            }
+          ]
+        }
+      ],
+      "expectedCodeCommands": ["nested cmd"]
+    },
+    {
+      "name": "quote-empty-no-space-and-lazy-break",
+      "input": ">\n\n>no-space\nlazy line",
+      "expectedBlocks": [
+        { "type": "quote", "blocks": [] },
+        { "type": "quote", "blocks": [{ "type": "paragraph", "lines": ["no-space"] }] },
+        { "type": "paragraph", "lines": ["lazy line"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "table-all-alignments",
+      "input": "| Name | Score | Rank | Notes |\n| :--- | :---: | ---: | --- |\n| Alice | 95 | 1 | Top |\n| Bob | 88 | 2 | Good |",
+      "expectedBlocks": [
+        {
+          "type": "table",
+          "headers": ["Name", "Score", "Rank", "Notes"],
+          "alignments": ["leading", "center", "trailing", "leading"],
+          "rows": [
+            ["Alice", "95", "1", "Top"],
+            ["Bob", "88", "2", "Good"]
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "table-without-outer-pipes-and-escaped-pipes",
+      "input": "Key | Value\n--- | ---:\nA \\| B | C\\d",
+      "expectedBlocks": [
+        {
+          "type": "table",
+          "headers": ["Key", "Value"],
+          "alignments": ["leading", "trailing"],
+          "rows": [
+            ["A | B", "C\\d"]
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "table-short-and-long-rows-normalized",
+      "input": "| A | B | C |\n| - | :-: | -: |\n| only1 |\n| 1 | 2 | 3 | 4 | 5 |",
+      "expectedBlocks": [
+        {
+          "type": "table",
+          "headers": ["A", "B", "C"],
+          "alignments": ["leading", "center", "trailing"],
+          "rows": [
+            ["only1", "", ""],
+            ["1", "2", "3"]
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "table-header-only-zero-rows",
+      "input": "| Col 1 | Col 2 |\n| --- | --- |",
+      "expectedBlocks": [
+        {
+          "type": "table",
+          "headers": ["Col 1", "Col 2"],
+          "alignments": ["leading", "leading"],
+          "rows": []
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "table-invalid-delimiter-or-column-mismatch-falls-back-to-paragraph",
+      "input": "| A | B |\n| --- |\n| 1 | 2 |\n\n| A | B |\n| :: | --- |",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["| A | B |", "| --- |", "| 1 | 2 |"] },
+        { "type": "paragraph", "lines": ["| A | B |", "| :: | --- |"] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "table-stopped-by-heading-quote-rule-and-fence",
+      "input": "| A | B |\n| - | - |\n| 1 | 2 |\n## Heading | pipe\n\n| A | B |\n| - | - |\n> quote | pipe",
+      "expectedBlocks": [
+        {
+          "type": "table",
+          "headers": ["A", "B"],
+          "alignments": ["leading", "leading"],
+          "rows": [["1", "2"]]
+        },
+        { "type": "heading", "level": 2, "text": "Heading | pipe" },
+        {
+          "type": "table",
+          "headers": ["A", "B"],
+          "alignments": ["leading", "leading"],
+          "rows": []
+        },
+        { "type": "quote", "blocks": [{ "type": "paragraph", "lines": ["quote | pipe"] }] }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "image-valid-http-https-and-empty-alt",
+      "input": "![Diagram](https://example.com/img.png)\n![](http://example.org/a/b?x=1)\n  ![Upper](HTTPS://EXAMPLE.COM/pic.webp)  ",
+      "expectedBlocks": [
+        { "type": "image", "alt": "Diagram", "url": "https://example.com/img.png" },
+        { "type": "image", "alt": "", "url": "http://example.org/a/b?x=1" },
+        { "type": "image", "alt": "Upper", "url": "HTTPS://EXAMPLE.COM/pic.webp" }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "image-invalid-schemes-or-syntax-stay-paragraph",
+      "input": "![Local](file:///tmp/a.png)\n![FTP](ftp://example.com/a.png)\n![JS](javascript:alert(1))\n![NoHost](https://)\n![Extra](https://example.com/a.png) text\n![Bad]Alt](https://example.com/a.png)",
+      "expectedBlocks": [
+        {
+          "type": "paragraph",
+          "lines": [
+            "![Local](file:///tmp/a.png)",
+            "![FTP](ftp://example.com/a.png)",
+            "![JS](javascript:alert(1))",
+            "![NoHost](https://)",
+            "![Extra](https://example.com/a.png) text",
+            "![Bad]Alt](https://example.com/a.png)"
+          ]
+        }
+      ],
+      "expectedCodeCommands": []
+    },
+    {
+      "name": "code-commands-dfs-order-skips-inline-and-empty-fence",
+      "input": "Run `inline only` in text\n`cmd one`\n```\n```\n```sh\nls -la\n```\n> `quoted cmd`\n> ```bash\n> echo in-quote\n> ```\n- item with `inline`\n  `list cmd`\n  ```py\n  print(1)\n  ```",
+      "expectedBlocks": [
+        { "type": "paragraph", "lines": ["Run `inline only` in text"] },
+        { "type": "command", "command": "cmd one" },
+        { "type": "codeBlock", "language": null, "code": "" },
+        { "type": "codeBlock", "language": "sh", "code": "ls -la" },
+        {
+          "type": "quote",
+          "blocks": [
+            { "type": "command", "command": "quoted cmd" },
+            { "type": "codeBlock", "language": "bash", "code": "echo in-quote" }
+          ]
+        },
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            {
+              "text": "item with `inline`",
+              "isTask": false,
+              "isChecked": false,
+              "children": [
+                { "type": "command", "command": "list cmd" },
+                { "type": "codeBlock", "language": "py", "code": "print(1)" }
+              ]
+            }
+          ]
+        }
+      ],
+      "expectedCodeCommands": ["cmd one", "ls -la", "quoted cmd", "echo in-quote", "list cmd", "print(1)"]
+    },
+    {
+      "name": "unicode-persian-rtl-and-emoji-document",
+      "input": "## گزارش هفتگی 📊\n\n- [x] بررسی سرورها\n- [ ] ارسال ایمیل\n\n| بخش | وضعیت |\n| :--- | ---: |\n| پرداخت | ✅ |\n\n> یادداشت مهم",
+      "expectedBlocks": [
+        { "type": "heading", "level": 2, "text": "گزارش هفتگی 📊" },
+        {
+          "type": "list",
+          "ordered": false,
+          "start": null,
+          "items": [
+            { "text": "بررسی سرورها", "isTask": true, "isChecked": true, "children": [] },
+            { "text": "ارسال ایمیل", "isTask": true, "isChecked": false, "children": [] }
+          ]
+        },
+        {
+          "type": "table",
+          "headers": ["بخش", "وضعیت"],
+          "alignments": ["leading", "trailing"],
+          "rows": [["پرداخت", "✅"]]
+        },
+        { "type": "quote", "blocks": [{ "type": "paragraph", "lines": ["یادداشت مهم"] }] }
+      ],
+      "expectedCodeCommands": []
+    }
+  ]
+}

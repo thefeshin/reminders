@@ -1,0 +1,120 @@
+{
+  "entries": [
+    {
+      "name": "entries-empty-text",
+      "text": "",
+      "expectedIDs": [],
+      "expectedLines": []
+    },
+    {
+      "name": "entries-sorted-desc-tiebreak-later-first-unparsable-last",
+      "text": "old-1\t2026-12-27 09:00\tYesterday\t\t{\"completedAt\":\"2026-12-27 09:15\"}\nbad-date-1\t2026-12-20 08:00\tUnparsable\t\t{\"completedAt\":\"not-a-date\"}\nmid-1\t2026-12-28 09:30\tMidday\t\t{\"completedAt\":\"2026-12-28 14:05\"}\nmissing-date-2\t2026-12-20 09:00\tNo meta\ntie-first\tsomeday\tTie first\t\t{\"completedAt\":\"2026-12-28 16:30\"}\ninvalid-line-skipped\n\ntie-second\tsomeday\tTie second\t\t{\"completedAt\":\"2026-12-28 16:30\"}\n",
+      "expectedIDs": ["tie-second", "tie-first", "mid-1", "old-1", "missing-date-2", "bad-date-1"],
+      "expectedLines": [
+        "tie-second\tsomeday\tTie second\t\t{\"completedAt\":\"2026-12-28 16:30\"}",
+        "tie-first\tsomeday\tTie first\t\t{\"completedAt\":\"2026-12-28 16:30\"}",
+        "mid-1\t2026-12-28 09:30\tMidday\t\t{\"completedAt\":\"2026-12-28 14:05\"}",
+        "old-1\t2026-12-27 09:00\tYesterday\t\t{\"completedAt\":\"2026-12-27 09:15\"}",
+        "missing-date-2\t2026-12-20 09:00\tNo meta",
+        "bad-date-1\t2026-12-20 08:00\tUnparsable\t\t{\"completedAt\":\"not-a-date\"}"
+      ]
+    },
+    {
+      "name": "entries-crlf-input",
+      "text": "a\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}\r\nb\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}\r\n",
+      "expectedIDs": ["b", "a"],
+      "expectedLines": [
+        "b\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+        "a\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}"
+      ]
+    }
+  ],
+  "append": [
+    {
+      "name": "append-to-empty",
+      "text": "",
+      "entryLine": "a-1\t2026-12-28 09:00\tFirst\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+      "expectedText": "a-1\t2026-12-28 09:00\tFirst\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n"
+    },
+    {
+      "name": "append-to-existing-without-trailing-newline",
+      "text": "a-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}",
+      "entryLine": "b-2\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+      "expectedText": "a-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}\nb-2\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n"
+    }
+  ],
+  "remove": [
+    {
+      "name": "remove-middle-exact-line",
+      "text": "a-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}\nb-2\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}\nc-3\tsomeday\tThird\t\t{\"completedAt\":\"2026-12-28 11:00\"}\n",
+      "exactLine": "b-2\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+      "expectedText": "a-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}\nc-3\tsomeday\tThird\t\t{\"completedAt\":\"2026-12-28 11:00\"}\n",
+      "expectedRemoved": true
+    },
+    {
+      "name": "remove-only-remaining-line-returns-empty",
+      "text": "a-1\tsomeday\tOnly\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n",
+      "exactLine": "a-1\tsomeday\tOnly\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+      "expectedText": "",
+      "expectedRemoved": true
+    },
+    {
+      "name": "remove-missing-line-unchanged",
+      "text": "a-1\tsomeday\tOnly\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n",
+      "exactLine": "missing\tsomeday\tNope",
+      "expectedText": "a-1\tsomeday\tOnly\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n",
+      "expectedRemoved": false
+    },
+    {
+      "name": "remove-duplicate-removes-only-first",
+      "text": "dup\tsomeday\tDup\t\t{\"completedAt\":\"2026-12-28 10:00\"}\ndup\tsomeday\tDup\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n",
+      "exactLine": "dup\tsomeday\tDup\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+      "expectedText": "dup\tsomeday\tDup\t\t{\"completedAt\":\"2026-12-28 10:00\"}\n",
+      "expectedRemoved": true
+    }
+  ],
+  "restore": [
+    {
+      "name": "restore-no-collision-keeps-id-and-strips-completedAt",
+      "entryLine": "standup-a1b2c3\t2026-12-28 09:30\tSend stand-up notes\tNotes line 1 ;; Notes line 2\t{\"completedAt\":\"2026-12-28 14:05\",\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}",
+      "existingIDs": ["other-1", "other-2"],
+      "expectNewID": false,
+      "expectedLine": "standup-a1b2c3\t2026-12-28 09:30\tSend stand-up notes\tNotes line 1 ;; Notes line 2\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}"
+    },
+    {
+      "name": "restore-no-collision-meta-becomes-empty-drops-5th-field",
+      "entryLine": "plan-q1\tsomeday\tPlan Q1\t\t{\"completedAt\":\"2026-12-28 16:30\"}",
+      "existingIDs": [],
+      "expectNewID": false,
+      "expectedLine": "plan-q1\tsomeday\tPlan Q1"
+    },
+    {
+      "name": "restore-id-collision-generates-new-slugged-id",
+      "entryLine": "standup-a1b2c3\t2026-12-28 09:30\tSend stand-up notes\tSummary\t{\"completedAt\":\"2026-12-28 14:05\",\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}",
+      "existingIDs": ["standup-a1b2c3", "other-1"],
+      "expectNewID": true,
+      "expectedIDPrefix": "send-stand-up-notes-",
+      "expectedRest": "\t2026-12-28 09:30\tSend stand-up notes\tSummary\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}"
+    }
+  ],
+  "merge": [
+    {
+      "name": "merge-both-empty",
+      "folder": "",
+      "device": "",
+      "expectedText": ""
+    },
+    {
+      "name": "merge-folder-empty-takes-device",
+      "folder": "",
+      "device": "c-3\tsomeday\tThird\t\t{\"completedAt\":\"2026-12-28 11:00\"}\n",
+      "expectedText": "c-3\tsomeday\tThird\t\t{\"completedAt\":\"2026-12-28 11:00\"}\n"
+    },
+    {
+      "name": "merge-union-dedupes-exact-keeps-same-id-different-occurrences-drops-blanks",
+      "folder": "a-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 09:10\"}\n\nb-2\t2026-12-27 10:00\tSecond\t\t{\"completedAt\":\"2026-12-27 10:05\"}\na-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 09:10\"}\n",
+      "device": "b-2\t2026-12-27 10:00\tSecond\t\t{\"completedAt\":\"2026-12-27 10:05\"}\r\na-1\t2026-12-28 09:00\tFirst\t\t{\"completedAt\":\"2026-12-28 09:12\"}\r\n\r\nc-3\tsomeday\tThird\t\t{\"completedAt\":\"2026-12-28 11:00\"}\r\n",
+      "expectedText": "a-1\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 09:10\"}\nb-2\t2026-12-27 10:00\tSecond\t\t{\"completedAt\":\"2026-12-27 10:05\"}\na-1\t2026-12-28 09:00\tFirst\t\t{\"completedAt\":\"2026-12-28 09:12\"}\nc-3\tsomeday\tThird\t\t{\"completedAt\":\"2026-12-28 11:00\"}\n"
+    }
+  ]
+}

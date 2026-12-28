@@ -1,0 +1,150 @@
+{
+  "merge": [
+    {
+      "name": "merge-both-empty",
+      "folder": "",
+      "device": "",
+      "expectedText": "",
+      "expectedAddedFromDevice": 0
+    },
+    {
+      "name": "merge-empty-folder-skips-invalid-device-lines",
+      "folder": "",
+      "device": "bad-line\nonly\ttwo\n\t2026-12-23 10:00\tNo id\nno-title\t2026-12-23 10:00\t\nd1\t2026-12-23 10:00\tDevice one\nd2\tsomeday\tDevice two\tSome note\n",
+      "expectedText": "d1\t2026-12-23 10:00\tDevice one\nd2\tsomeday\tDevice two\tSome note\n",
+      "expectedAddedFromDevice": 2
+    },
+    {
+      "name": "merge-empty-device-preserves-folder-verbatim",
+      "folder": "garbage-line-kept\nf2\t2026-12-25 09:00\tFolder two\nf1\t2026-12-23 09:00\tFolder one\t\n",
+      "device": "",
+      "expectedText": "garbage-line-kept\nf2\t2026-12-25 09:00\tFolder two\nf1\t2026-12-23 09:00\tFolder one\t\n",
+      "expectedAddedFromDevice": 0
+    },
+    {
+      "name": "merge-folder-wins-id-and-content-dedupe-and-device-self-dedupe",
+      "folder": "shared-id\t2026-12-23 10:00\tFolder title\tFolder note\nmac-only\t2026-12-24 09:00\tBuy milk\t\nmac-noted\t2026-12-25 11:00\tSend report\tDetails here\n",
+      "device": "shared-id\t2026-12-29 18:00\tDevice edited title\tDevice note\nios-dup-milk\t2026-12-24 09:00\tBuy milk\nios-dup-noted\t2026-12-25 11:00\tSend report\tDetails here\nios-same-title-diff-due\t2026-12-26 09:00\tBuy milk\ninvalid-line-no-tabs\nios-new\tsomeday\tCall dentist\tBring insurance card\nios-dup-in-device\tsomeday\tCall dentist\tBring insurance card\n",
+      "expectedText": "shared-id\t2026-12-23 10:00\tFolder title\tFolder note\nmac-only\t2026-12-24 09:00\tBuy milk\t\nmac-noted\t2026-12-25 11:00\tSend report\tDetails here\nios-same-title-diff-due\t2026-12-26 09:00\tBuy milk\nios-new\tsomeday\tCall dentist\tBring insurance card\n",
+      "expectedAddedFromDevice": 2
+    },
+    {
+      "name": "merge-canonical-meta-dedupe-and-subtask-diff-kept",
+      "folder": "f-1\t2026-12-30 09:00\tOps\tNote\t{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Check\"}]}\n",
+      "device": "d-dup-pretty-meta\t2026-12-30 09:00\tOps\tNote\t{ \"subtasks\": [ { \"title\": \"Check\", \"id\": \"s1\", \"done\": false } ], \"repeat\": { \"unit\": \"day\", \"every\": 1 } }\nd-diff-subtask-done\t2026-12-30 09:00\tOps\tNote\t{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":true,\"id\":\"s1\",\"title\":\"Check\"}]}\n",
+      "expectedText": "f-1\t2026-12-30 09:00\tOps\tNote\t{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Check\"}]}\nd-diff-subtask-done\t2026-12-30 09:00\tOps\tNote\t{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":true,\"id\":\"s1\",\"title\":\"Check\"}]}\n",
+      "expectedAddedFromDevice": 1
+    }
+  ],
+  "sameReminders": [
+    {
+      "name": "same-ignores-order-crlf-trailing-empty-notes-and-invalid-lines",
+      "a": "id-1\t2026-12-23 09:00\tFirst\nid-2\tsomeday\tSecond\tNote ;; `cmd`\nid-3\t2026-12-24 10:00\tThird\t\n",
+      "b": "id-3\t2026-12-24 10:00\tThird\r\nnot-a-valid-line\r\nid-1\t2026-12-23 09:00\tFirst\r\nid-2\tsomeday\tSecond\tNote ;; `cmd`\r\n",
+      "expected": true
+    },
+    {
+      "name": "same-empty-and-only-invalid",
+      "a": "",
+      "b": "invalid\n\n",
+      "expected": true
+    },
+    {
+      "name": "same-canonicalizes-meta-json",
+      "a": "id-1\t2026-12-23 09:00\tFirst\t\t{\"repeat\":{\"every\":1,\"unit\":\"day\"}}\n",
+      "b": "id-1\t2026-12-23 09:00\tFirst\t\t{ \"repeat\": { \"unit\": \"day\", \"every\": 1 } }\n",
+      "expected": true
+    },
+    {
+      "name": "diff-subtask-done-state",
+      "a": "id-1\t2026-12-23 09:00\tFirst\t\t{\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Step\"}]}\n",
+      "b": "id-1\t2026-12-23 09:00\tFirst\t\t{\"subtasks\":[{\"done\":true,\"id\":\"s1\",\"title\":\"Step\"}]}\n",
+      "expected": false
+    },
+    {
+      "name": "diff-title",
+      "a": "id-1\t2026-12-23 09:00\tFirst\n",
+      "b": "id-1\t2026-12-23 09:00\tFirst changed\n",
+      "expected": false
+    }
+  ],
+  "remove": [
+    {
+      "name": "remove-middle-preserves-other-lines-and-garbage",
+      "text": "id-0\t2026-12-23 08:00\tFirst\ngarbage-kept\nid-1\t2026-12-23 09:00\tMiddle\nid-2\t2026-12-23 10:00\tLast\n",
+      "id": "id-1",
+      "expectedText": "id-0\t2026-12-23 08:00\tFirst\ngarbage-kept\nid-2\t2026-12-23 10:00\tLast\n",
+      "expectedRemovedLine": "id-1\t2026-12-23 09:00\tMiddle",
+      "expectedIndex": 2
+    },
+    {
+      "name": "remove-sole-line-returns-empty",
+      "text": "id-0\t2026-12-23 08:00\tOnly\n",
+      "id": "id-0",
+      "expectedText": "",
+      "expectedRemovedLine": "id-0\t2026-12-23 08:00\tOnly",
+      "expectedIndex": 0
+    },
+    {
+      "name": "remove-missing-returns-null",
+      "text": "id-0\t2026-12-23 08:00\tOnly\n",
+      "id": "missing",
+      "expectedText": null,
+      "expectedRemovedLine": null,
+      "expectedIndex": null
+    }
+  ],
+  "reinsert": [
+    {
+      "name": "reinsert-at-index",
+      "text": "id-0\t2026-12-23 08:00\tFirst\nid-2\t2026-12-23 10:00\tLast\n",
+      "line": "id-1\t2026-12-23 09:00\tMiddle",
+      "index": 1,
+      "expectedText": "id-0\t2026-12-23 08:00\tFirst\nid-1\t2026-12-23 09:00\tMiddle\nid-2\t2026-12-23 10:00\tLast\n"
+    },
+    {
+      "name": "reinsert-duplicate-id-is-noop",
+      "text": "id-1\t2026-12-23 09:00\tOriginal\n",
+      "line": "id-1\t2026-12-24 12:00\tDuplicate",
+      "index": 0,
+      "expectedText": "id-1\t2026-12-23 09:00\tOriginal\n"
+    },
+    {
+      "name": "reinsert-clamps-negative-and-past-end",
+      "text": "id-1\t2026-12-23 09:00\tMiddle\n",
+      "line": "id-0\t2026-12-23 08:00\tFirst",
+      "index": -5,
+      "expectedText": "id-0\t2026-12-23 08:00\tFirst\nid-1\t2026-12-23 09:00\tMiddle\n"
+    }
+  ],
+  "append": [
+    {
+      "name": "append-to-empty",
+      "text": "",
+      "line": "id-0\tsomeday\tFirst",
+      "expectedText": "id-0\tsomeday\tFirst\n"
+    },
+    {
+      "name": "append-without-trailing-newline",
+      "text": "id-0\tsomeday\tFirst",
+      "line": "id-1\tsomeday\tSecond",
+      "expectedText": "id-0\tsomeday\tFirst\nid-1\tsomeday\tSecond\n"
+    }
+  ],
+  "replace": [
+    {
+      "name": "replace-middle-in-place",
+      "text": "id-0\tsomeday\tFirst\nid-1\tsomeday\tSecond\nid-2\tsomeday\tThird\n",
+      "id": "id-1",
+      "line": "id-1\t2026-12-24 10:00\tSecond edited",
+      "expectedText": "id-0\tsomeday\tFirst\nid-1\t2026-12-24 10:00\tSecond edited\nid-2\tsomeday\tThird\n"
+    },
+    {
+      "name": "replace-missing-returns-null",
+      "text": "id-0\tsomeday\tFirst\n",
+      "id": "missing",
+      "line": "missing\tsomeday\tNope",
+      "expectedText": null
+    }
+  ]
+}

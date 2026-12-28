@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "name": "plain-dated-removed-and-logged",
+      "line": "pay-rent-a1b2c3\t2026-12-28 09:00\tPay rent",
+      "now": "2026-12-28 14:05",
+      "expectedActiveLine": null,
+      "expectedCompletedLine": "pay-rent-a1b2c3\t2026-12-28 09:00\tPay rent\t\t{\"completedAt\":\"2026-12-28 14:05\"}"
+    },
+    {
+      "name": "plain-someday-removed-and-logged",
+      "line": "plan-q1-111222\tsomeday\tPlan Q1\tDraft outline",
+      "now": "2026-12-28 16:30",
+      "expectedActiveLine": null,
+      "expectedCompletedLine": "plan-q1-111222\tsomeday\tPlan Q1\tDraft outline\t{\"completedAt\":\"2026-12-28 16:30\"}"
+    },
+    {
+      "name": "plain-with-subtasks-preserves-subtask-states-in-log",
+      "line": "ship-v1\t2026-12-28 12:00\tShip v1\tCheck release notes\t{\"subtasks\":[{\"done\":true,\"id\":\"st0001\",\"title\":\"Tag\"},{\"done\":false,\"id\":\"st0002\",\"title\":\"Announce\"}]}",
+      "now": "2026-12-28 12:15",
+      "expectedActiveLine": null,
+      "expectedCompletedLine": "ship-v1\t2026-12-28 12:00\tShip v1\tCheck release notes\t{\"completedAt\":\"2026-12-28 12:15\",\"subtasks\":[{\"done\":true,\"id\":\"st0001\",\"title\":\"Tag\"},{\"done\":false,\"id\":\"st0002\",\"title\":\"Announce\"}]}"
+    },
+    {
+      "name": "repeating-weekly-with-subtasks-advances-resets-and-logs-old-due",
+      "line": "standup-1\t2026-12-25 09:00\tWeekly review\tCheck metrics ;; `open ~/metrics`\t{\"repeat\":{\"every\":1,\"unit\":\"week\"},\"subtasks\":[{\"done\":true,\"id\":\"st0001\",\"title\":\"First\"},{\"done\":false,\"id\":\"st0002\",\"title\":\"Second\"}]}",
+      "now": "2026-12-25 10:00",
+      "expectedActiveLine": "standup-1\t2027-01-01 09:00\tWeekly review\tCheck metrics ;; `open ~/metrics`\t{\"repeat\":{\"every\":1,\"unit\":\"week\"},\"subtasks\":[{\"done\":false,\"id\":\"st0001\",\"title\":\"First\"},{\"done\":false,\"id\":\"st0002\",\"title\":\"Second\"}]}",
+      "expectedCompletedLine": "standup-1\t2026-12-25 09:00\tWeekly review\tCheck metrics ;; `open ~/metrics`\t{\"completedAt\":\"2026-12-25 10:00\",\"subtasks\":[{\"done\":true,\"id\":\"st0001\",\"title\":\"First\"},{\"done\":false,\"id\":\"st0002\",\"title\":\"Second\"}]}"
+    },
+    {
+      "name": "repeating-daily-completed-late-jumps-past-now",
+      "line": "water-1\t2026-12-20 08:00\tWater plants\t\t{\"repeat\":{\"every\":1,\"unit\":\"day\"}}",
+      "now": "2026-12-25 11:00",
+      "expectedActiveLine": "water-1\t2026-12-26 08:00\tWater plants\t\t{\"repeat\":{\"every\":1,\"unit\":\"day\"}}",
+      "expectedCompletedLine": "water-1\t2026-12-20 08:00\tWater plants\t\t{\"completedAt\":\"2026-12-25 11:00\"}"
+    },
+    {
+      "name": "repeating-monthly-completed-early-advances-from-due",
+      "line": "invoice-1\t2027-01-31 09:00\tSend invoice\t\t{\"repeat\":{\"every\":1,\"unit\":\"month\"}}",
+      "now": "2027-01-29 10:00",
+      "expectedActiveLine": "invoice-1\t2027-02-28 09:00\tSend invoice\t\t{\"repeat\":{\"every\":1,\"unit\":\"month\"}}",
+      "expectedCompletedLine": "invoice-1\t2027-01-31 09:00\tSend invoice\t\t{\"completedAt\":\"2027-01-29 10:00\"}"
+    },
+    {
+      "name": "repeating-someday-cannot-advance-so-removed",
+      "line": "odd-repeat-1\tsomeday\tSomeday with repeat\t\t{\"repeat\":{\"every\":1,\"unit\":\"day\"}}",
+      "now": "2026-12-28 10:00",
+      "expectedActiveLine": null,
+      "expectedCompletedLine": "odd-repeat-1\tsomeday\tSomeday with repeat\t\t{\"completedAt\":\"2026-12-28 10:00\"}"
+    },
+    {
+      "name": "repeating-free-text-due-cannot-advance-so-removed",
+      "line": "odd-repeat-2\tnext quarter\tFree text with repeat\t\t{\"repeat\":{\"every\":1,\"unit\":\"month\"}}",
+      "now": "2026-12-28 10:00",
+      "expectedActiveLine": null,
+      "expectedCompletedLine": "odd-repeat-2\tnext quarter\tFree text with repeat\t\t{\"completedAt\":\"2026-12-28 10:00\"}"
+    }
+  ]
+}

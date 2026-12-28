@@ -1,0 +1,121 @@
+{
+  "matches": [
+    {
+      "name": "match-exact-id-and-due",
+      "fileText": "dated-id\t2026-12-25 09:00\n",
+      "id": "dated-id",
+      "due": "2026-12-25 09:00",
+      "expected": true
+    },
+    {
+      "name": "mismatch-rescheduled-due",
+      "fileText": "dated-id\t2026-12-25 09:00\n",
+      "id": "dated-id",
+      "due": "2026-12-26 09:00",
+      "expected": false
+    },
+    {
+      "name": "match-legacy-bare-id-matches-any-due",
+      "fileText": "legacy-id\n",
+      "id": "legacy-id",
+      "due": "2027-01-01 12:00",
+      "expected": true
+    },
+    {
+      "name": "match-unknown-id-false",
+      "fileText": "legacy-id\ndated-id\t2026-12-25 09:00\n",
+      "id": "other-id",
+      "due": "2026-12-25 09:00",
+      "expected": false
+    },
+    {
+      "name": "match-empty-file-and-blank-lines",
+      "fileText": "\n\n",
+      "id": "any-id",
+      "due": "2026-12-25 09:00",
+      "expected": false
+    },
+    {
+      "name": "match-prefix-id-does-not-collide",
+      "fileText": "item-10\t2026-12-25 09:00\nitem-10\n",
+      "id": "item-1",
+      "due": "2026-12-25 09:00",
+      "expected": false
+    }
+  ],
+  "belongsTo": [
+    {
+      "name": "belongs-exact-bare-id",
+      "line": "item-a",
+      "id": "item-a",
+      "expected": true
+    },
+    {
+      "name": "belongs-id-and-due",
+      "line": "item-a\t2026-12-24 09:00",
+      "id": "item-a",
+      "expected": true
+    },
+    {
+      "name": "belongs-id-with-empty-due",
+      "line": "item-a\t",
+      "id": "item-a",
+      "expected": true
+    },
+    {
+      "name": "belongs-different-id-with-shared-prefix",
+      "line": "item-ab\t2026-12-24 09:00",
+      "id": "item-a",
+      "expected": false
+    },
+    {
+      "name": "belongs-empty-line-false",
+      "line": "",
+      "id": "item-a",
+      "expected": false
+    }
+  ],
+  "append": [
+    {
+      "name": "append-to-empty-file",
+      "existingText": "",
+      "id": "item-a",
+      "due": "2026-12-25 09:00",
+      "expectedText": "item-a\t2026-12-25 09:00\n"
+    },
+    {
+      "name": "append-to-file-with-trailing-newline",
+      "existingText": "item-b\t2026-12-24 10:00\n",
+      "id": "item-a",
+      "due": "2026-12-25 09:00",
+      "expectedText": "item-b\t2026-12-24 10:00\nitem-a\t2026-12-25 09:00\n"
+    },
+    {
+      "name": "append-to-file-without-trailing-newline",
+      "existingText": "item-b\t2026-12-24 10:00",
+      "id": "item-a",
+      "due": "2026-12-25 09:00",
+      "expectedText": "item-b\t2026-12-24 10:00\nitem-a\t2026-12-25 09:00\n"
+    }
+  ],
+  "clear": [
+    {
+      "name": "clear-removes-both-bare-and-dated-entries-for-id",
+      "existingText": "item-a\nitem-a\t2026-12-24 09:00\nitem-b\nitem-b\t2026-12-24 10:00\nitem-c\t2026-12-24 11:00\n",
+      "id": "item-a",
+      "expectedText": "item-b\nitem-b\t2026-12-24 10:00\nitem-c\t2026-12-24 11:00\n"
+    },
+    {
+      "name": "clear-last-remaining-entries-returns-empty",
+      "existingText": "item-a\nitem-a\t2026-12-24 09:00\n",
+      "id": "item-a",
+      "expectedText": ""
+    },
+    {
+      "name": "clear-absent-id-unchanged",
+      "existingText": "item-b\t2026-12-24 10:00\n",
+      "id": "item-z",
+      "expectedText": "item-b\t2026-12-24 10:00\n"
+    }
+  ]
+}

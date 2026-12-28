@@ -1,0 +1,64 @@
+{
+  "toggle": [
+    {
+      "name": "toggle-false-to-true-preserves-order-and-fields",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\tLine 1 ;; Line 2\t{\"repeat\":{\"every\":1,\"unit\":\"weekday\"},\"subtasks\":[{\"done\":false,\"id\":\"s1aaaa\",\"title\":\"Collect updates\"},{\"done\":true,\"id\":\"s2bbbb\",\"title\":\"Post in #team\"}]}",
+      "subtaskID": "s1aaaa",
+      "expectedLine": "standup-1\t2026-12-27 09:30\tStand-up\tLine 1 ;; Line 2\t{\"repeat\":{\"every\":1,\"unit\":\"weekday\"},\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect updates\"},{\"done\":true,\"id\":\"s2bbbb\",\"title\":\"Post in #team\"}]}"
+    },
+    {
+      "name": "toggle-true-to-false",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"First\"},{\"done\":false,\"id\":\"s2bbbb\",\"title\":\"Second\"}]}",
+      "subtaskID": "s1aaaa",
+      "expectedLine": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":false,\"id\":\"s1aaaa\",\"title\":\"First\"},{\"done\":false,\"id\":\"s2bbbb\",\"title\":\"Second\"}]}"
+    },
+    {
+      "name": "toggle-unknown-subtask-returns-null",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":false,\"id\":\"s1aaaa\",\"title\":\"First\"}]}",
+      "subtaskID": "missing",
+      "expectedLine": null
+    },
+    {
+      "name": "toggle-no-subtasks-returns-null",
+      "line": "plain-1\t2026-12-27 09:30\tPlain reminder",
+      "subtaskID": "s1aaaa",
+      "expectedLine": null
+    },
+    {
+      "name": "toggle-persian-and-slash-subtask-title",
+      "line": "shop-1\tsomeday\tخرید\t\t{\"subtasks\":[{\"done\":false,\"id\":\"fa0001\",\"title\":\"نان / شیر 🥖\"}]}",
+      "subtaskID": "fa0001",
+      "expectedLine": "shop-1\tsomeday\tخرید\t\t{\"subtasks\":[{\"done\":true,\"id\":\"fa0001\",\"title\":\"نان / شیر 🥖\"}]}"
+    }
+  ],
+  "set": [
+    {
+      "name": "set-false-to-true",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\tLine 1\t{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1aaaa\",\"title\":\"Collect\"},{\"done\":true,\"id\":\"s2bbbb\",\"title\":\"Post\"}]}",
+      "subtaskID": "s1aaaa",
+      "done": true,
+      "expectedLine": "standup-1\t2026-12-27 09:30\tStand-up\tLine 1\t{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"},{\"done\":true,\"id\":\"s2bbbb\",\"title\":\"Post\"}]}"
+    },
+    {
+      "name": "set-true-to-true-idempotent",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}",
+      "subtaskID": "s1aaaa",
+      "done": true,
+      "expectedLine": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}"
+    },
+    {
+      "name": "set-true-to-false",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"},{\"done\":true,\"id\":\"s2bbbb\",\"title\":\"Post\"}]}",
+      "subtaskID": "s2bbbb",
+      "done": false,
+      "expectedLine": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"},{\"done\":false,\"id\":\"s2bbbb\",\"title\":\"Post\"}]}"
+    },
+    {
+      "name": "set-unknown-subtask-returns-null",
+      "line": "standup-1\t2026-12-27 09:30\tStand-up\t\t{\"subtasks\":[{\"done\":false,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}",
+      "subtaskID": "unknown",
+      "done": true,
+      "expectedLine": null
+    }
+  ]
+}

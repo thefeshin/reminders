@@ -1,0 +1,34 @@
+# macOS & Xcode
+.DS_Store
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Local personal settings
+ios/local.env
+
+# Signing & secrets
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+# Android / Gradle / IntelliJ
+.gradle/
+.idea/
+*.iml
+android/**/build/
+
+# Windows / Blood
+windows/**/target/
+.blood/
+out/
+
+# Build & release artifacts
+*.apk
+*.aab
+*.exe
+*.msi
+/dist/
