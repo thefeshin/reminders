@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import me.thefeshin.reminders.alerts.AlertSound
+import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.RepeatRule
 
 interface SettingsRepository {
@@ -20,6 +22,10 @@ interface SettingsRepository {
     suspend fun setSwipeLeftAction(action: SwipeAction)
     suspend fun setSwipeRightAction(action: SwipeAction)
     suspend fun setKeepCompleted(keep: Boolean)
+    suspend fun setAlertStyle(style: AlertStyle)
+    suspend fun setAlertSound(sound: AlertSound)
+    suspend fun setRingWhenSilent(enabled: Boolean)
+    suspend fun setNotificationsPrompted(prompted: Boolean)
 }
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "reminders_settings")
@@ -38,6 +44,10 @@ class DataStoreSettingsRepository(
         val SWIPE_LEFT = stringPreferencesKey("settings.swipeLeftAction")
         val SWIPE_RIGHT = stringPreferencesKey("settings.swipeRightAction")
         val KEEP_COMPLETED = booleanPreferencesKey("settings.keepCompleted")
+        val ALERT_STYLE = stringPreferencesKey("settings.alertStyle")
+        val ALERT_SOUND = stringPreferencesKey("settings.alertSound")
+        val RING_WHEN_SILENT = booleanPreferencesKey("settings.ringWhenSilent")
+        val NOTIFICATIONS_PROMPTED = booleanPreferencesKey("settings.notificationsPrompted")
     }
 
     private val initialWeekend: List<Int> by lazy {
@@ -51,13 +61,21 @@ class DataStoreSettingsRepository(
         val swipeLeft = SwipeAction.fromWireValue(prefs[Keys.SWIPE_LEFT]) ?: SwipeAction.DELETE
         val swipeRight = SwipeAction.fromWireValue(prefs[Keys.SWIPE_RIGHT]) ?: SwipeAction.MARK_DONE
         val keepCompleted = prefs[Keys.KEEP_COMPLETED] ?: false
+        val alertStyle = AlertStyle.fromWireValue(prefs[Keys.ALERT_STYLE]) ?: AlertStyle.SOUND_AND_VIBRATION
+        val alertSound = AlertSound.fromWireValue(prefs[Keys.ALERT_SOUND]) ?: AlertSound.SYSTEM_DEFAULT
+        val ringWhenSilent = prefs[Keys.RING_WHEN_SILENT] ?: false
+        val notificationsPrompted = prefs[Keys.NOTIFICATIONS_PROMPTED] ?: false
         AppSettings(
             appearance = appearance,
             weekendDays = weekendDays,
             swipeEnabled = swipeEnabled,
             swipeLeftAction = swipeLeft,
             swipeRightAction = swipeRight,
-            keepCompleted = keepCompleted
+            keepCompleted = keepCompleted,
+            alertStyle = alertStyle,
+            alertSound = alertSound,
+            ringWhenSilent = ringWhenSilent,
+            notificationsPrompted = notificationsPrompted
         )
     }
 
@@ -84,6 +102,22 @@ class DataStoreSettingsRepository(
 
     override suspend fun setKeepCompleted(keep: Boolean) {
         dataStore.edit { it[Keys.KEEP_COMPLETED] = keep }
+    }
+
+    override suspend fun setAlertStyle(style: AlertStyle) {
+        dataStore.edit { it[Keys.ALERT_STYLE] = style.wireValue }
+    }
+
+    override suspend fun setAlertSound(sound: AlertSound) {
+        dataStore.edit { it[Keys.ALERT_SOUND] = sound.wireValue }
+    }
+
+    override suspend fun setRingWhenSilent(enabled: Boolean) {
+        dataStore.edit { it[Keys.RING_WHEN_SILENT] = enabled }
+    }
+
+    override suspend fun setNotificationsPrompted(prompted: Boolean) {
+        dataStore.edit { it[Keys.NOTIFICATIONS_PROMPTED] = prompted }
     }
 
     private fun parseStoredWeekend(raw: String?): List<Int>? {

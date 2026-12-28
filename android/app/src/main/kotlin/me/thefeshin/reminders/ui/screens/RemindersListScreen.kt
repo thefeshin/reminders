@@ -45,6 +45,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -82,6 +83,7 @@ fun RemindersListScreen(
     onEdit: (Reminder) -> Unit,
     onDelete: (Reminder) -> Unit,
     modifier: Modifier = Modifier,
+    onConsumeFocusReminder: () -> Unit = {},
     zone: ZoneId = ZoneId.systemDefault()
 ) {
     val colors = WrTheme.colors
@@ -93,6 +95,28 @@ fun RemindersListScreen(
     }
     val sections = remember(state.reminders, state.now, zone) {
         state.sections(zone)
+    }
+
+    LaunchedEffect(state.focusReminderId, sections, state.isLoading) {
+        val targetId = state.focusReminderId ?: return@LaunchedEffect
+        if (state.isLoading) return@LaunchedEffect
+        // Compute item index inside LazyColumn: 0 = agenda-header, then for each section
+        // 1 header item + section.reminders.size items.
+        var index = 1
+        var foundIndex: Int? = null
+        for (section in sections) {
+            index += 1 // section header
+            val local = section.reminders.indexOfFirst { it.id == targetId }
+            if (local >= 0) {
+                foundIndex = index + local
+                break
+            }
+            index += section.reminders.size
+        }
+        if (foundIndex != null) {
+            listState.animateScrollToItem(foundIndex)
+        }
+        onConsumeFocusReminder()
     }
 
     Scaffold(

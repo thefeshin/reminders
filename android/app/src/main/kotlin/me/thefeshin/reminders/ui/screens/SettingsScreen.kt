@@ -19,12 +19,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,9 +48,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -60,7 +68,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import me.thefeshin.reminders.BuildConfig
+import me.thefeshin.reminders.alerts.AlertCapabilities
+import me.thefeshin.reminders.alerts.AlertSound
+import me.thefeshin.reminders.alerts.AlertStyle
+import me.thefeshin.reminders.alerts.TonePreviewPlayer
 import me.thefeshin.reminders.data.AppAppearance
 import me.thefeshin.reminders.data.AppSettings
 import me.thefeshin.reminders.data.SwipeAction
@@ -73,6 +88,7 @@ import me.thefeshin.reminders.ui.theme.WrTheme
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    alertCapabilities: AlertCapabilities,
     completedCount: Int,
     onBack: () -> Unit,
     onSelectAppearance: (AppAppearance) -> Unit,
@@ -81,11 +97,31 @@ fun SettingsScreen(
     onSetSwipeLeftAction: (SwipeAction) -> Unit,
     onSetSwipeRightAction: (SwipeAction) -> Unit,
     onSetKeepCompleted: (Boolean) -> Unit,
+    onSetAlertStyle: (AlertStyle) -> Unit,
+    onSetAlertSound: (AlertSound) -> Unit,
+    onSetRingWhenSilent: (Boolean) -> Unit,
+    onSendTestAlert: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenFullScreenIntentSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
     onClearCompleted: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = WrTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showClearConfirm by remember { mutableStateOf(false) }
+    var testAlertFeedback by remember { mutableStateOf<String?>(null) }
+    var testFeedbackJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            TonePreviewPlayer.stop()
+            testFeedbackJob?.cancel()
+        }
+    }
+
+    val isSoundPickerEnabled = settings.alertStyle.playsSound
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -238,13 +274,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.swipeEnabled,
                                 onCheckedChange = onSetSwipeEnabled,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.onAccent,
-                                    checkedTrackColor = colors.accent,
-                                    uncheckedThumbColor = colors.muted,
-                                    uncheckedTrackColor = colors.raised,
-                                    uncheckedBorderColor = colors.hairline
-                                )
+                                colors = wrSwitchColors(colors)
                             )
                         }
 
@@ -300,13 +330,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = settings.keepCompleted,
                                 onCheckedChange = onSetKeepCompleted,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = colors.onAccent,
-                                    checkedTrackColor = colors.accent,
-                                    uncheckedThumbColor = colors.muted,
-                                    uncheckedTrackColor = colors.raised,
-                                    uncheckedBorderColor = colors.hairline
-                                )
+                                colors = wrSwitchColors(colors)
                             )
                         }
                     }
@@ -355,45 +379,199 @@ fun SettingsScreen(
                 }
             }
 
-            // ALERTS (Phase 1c placeholder)
+            // ALERTS
             SettingsSection(title = "ALERTS") {
-                WrCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Notification permission banner if denied
+                    if (!alertCapabilities.notificationsGranted) {
+                        AlertCapabilityBanner(
+                            title = "Notifications are off",
+                            body = "Allow notifications so reminders can alert you when they come due.",
+                            actionLabel = "Notification Settings",
+                            onAction = onOpenNotificationSettings
+                        )
+                    }
+
+                    // Alert style card
+                    WrCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            AlertStyle.entries.forEachIndexed { index, style ->
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 18.dp),
+                                        thickness = 1.dp,
+                                        color = colors.hairline
+                                    )
+                                }
+                                AlertStyleRow(
+                                    style = style,
+                                    selected = settings.alertStyle == style,
+                                    onSelect = {
+                                        if (settings.alertStyle != style) {
+                                            if (!style.playsSound) {
+                                                TonePreviewPlayer.stop()
+                                            }
+                                            onSetAlertStyle(style)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Sound list card
+                    WrCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            .alpha(if (isSoundPickerEnabled) 1f else 0.45f)
                     ) {
-                        Box(
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "SOUND",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.6.sp,
+                                color = colors.muted,
+                                modifier = Modifier.padding(
+                                    start = 18.dp,
+                                    end = 18.dp,
+                                    top = 14.dp,
+                                    bottom = 8.dp
+                                )
+                            )
+                            AlertSound.entries.forEachIndexed { index, sound ->
+                                if (index > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 18.dp),
+                                        thickness = 1.dp,
+                                        color = colors.hairline
+                                    )
+                                }
+                                AlertSoundRow(
+                                    sound = sound,
+                                    selected = settings.alertSound == sound,
+                                    enabled = isSoundPickerEnabled,
+                                    onSelect = {
+                                        onSetAlertSound(sound)
+                                        TonePreviewPlayer.preview(context, sound)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Ring even when Silent toggle card
+                    WrCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(colors.raised),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(20.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "Ring even when Silent",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.ink
+                                )
+                                Text(
+                                    text = "Uses a full-screen alarm to break through Silent and Do Not Disturb.",
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = colors.muted
+                                )
+                            }
+                            Switch(
+                                checked = settings.ringWhenSilent,
+                                onCheckedChange = onSetRingWhenSilent,
+                                colors = wrSwitchColors(colors)
                             )
                         }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                    }
+
+                    // Full-screen intent permission notice on Android 14+ when Ring when Silent is enabled
+                    if (settings.ringWhenSilent && !alertCapabilities.fullScreenIntentAllowed) {
+                        AlertCapabilityBanner(
+                            title = "Full-screen alarms not allowed",
+                            body = "Android needs permission to show full-screen alarms over the lock screen.",
+                            actionLabel = "Allow Full-Screen Alarms",
+                            onAction = onOpenFullScreenIntentSettings
+                        )
+                    }
+
+                    // Exact alarm fallback warning if unavailable
+                    if (!alertCapabilities.exactAlarmsAvailable) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenExactAlarmSettings)
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = "Alerts arrive in the next update",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.ink
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = colors.overdue,
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Notification styles, custom tones, and exact alarms are coming soon.",
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = colors.muted
+                                text = "Exact alarms are disabled; alerts may be delayed. Tap to allow.",
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = colors.overdue
+                            )
+                        }
+                    }
+
+                    // Footer text mirroring iPhone's ALERTS footer
+                    Text(
+                        text = "Android lets you choose sound, vibration, or silent per alert profile. System Do Not Disturb still mutes regular notifications unless Ring even when Silent is on.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = colors.muted,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
+
+                    // Send Test Alert card
+                    WrCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clickable {
+                                    onSendTestAlert()
+                                    testFeedbackJob?.cancel()
+                                    testAlertFeedback = "Test alert in 5 s…"
+                                    testFeedbackJob = scope.launch {
+                                        delay(5_000L)
+                                        testAlertFeedback = null
+                                    }
+                                }
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (testAlertFeedback == null) {
+                                    Icons.Outlined.NotificationsActive
+                                } else {
+                                    Icons.Rounded.CheckCircle
+                                },
+                                contentDescription = null,
+                                tint = if (testAlertFeedback == null) colors.accent else colors.success,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = testAlertFeedback ?: "Send Test Alert",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (testAlertFeedback == null) colors.accent else colors.ink
                             )
                         }
                     }
@@ -464,6 +642,147 @@ fun SettingsScreen(
         )
     }
 }
+
+@Composable
+private fun AlertCapabilityBanner(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    val colors = WrTheme.colors
+    WrCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = colors.overdue,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.ink
+                )
+            }
+            Text(
+                text = body,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = colors.muted
+            )
+            Text(
+                text = actionLabel,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.accent,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlertStyleRow(
+    style: AlertStyle,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    val colors = WrTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = alertStyleIcon(style),
+            contentDescription = null,
+            tint = if (selected) colors.accent else colors.muted,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = style.label,
+            fontSize = 16.sp,
+            color = colors.ink,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlertSoundRow(
+    sound: AlertSound,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit
+) {
+    val colors = WrTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = sound.label,
+            fontSize = 16.sp,
+            color = colors.ink,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+private fun alertStyleIcon(style: AlertStyle): ImageVector = when (style) {
+    AlertStyle.SOUND_AND_VIBRATION -> Icons.Outlined.NotificationsActive
+    AlertStyle.SOUND_ONLY -> Icons.AutoMirrored.Rounded.VolumeUp
+    AlertStyle.VIBRATE_ONLY -> Icons.Outlined.Vibration
+    AlertStyle.SILENT -> Icons.Outlined.NotificationsOff
+}
+
+@Composable
+private fun wrSwitchColors(colors: WrExtendedColors) = SwitchDefaults.colors(
+    checkedThumbColor = colors.onAccent,
+    checkedTrackColor = colors.accent,
+    uncheckedThumbColor = colors.muted,
+    uncheckedTrackColor = colors.raised,
+    uncheckedBorderColor = colors.hairline
+)
 
 @Composable
 private fun SettingsSection(

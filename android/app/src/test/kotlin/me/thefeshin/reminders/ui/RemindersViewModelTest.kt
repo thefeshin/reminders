@@ -10,6 +10,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import me.thefeshin.reminders.alerts.AlertProfile
+import me.thefeshin.reminders.alerts.AlertSound
+import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.Reminder
 import me.thefeshin.reminders.core.RepeatRule
 import me.thefeshin.reminders.core.RepeatUnit
@@ -67,12 +70,37 @@ class RemindersViewModelTest {
         override suspend fun setKeepCompleted(keep: Boolean) {
             state.update { it.copy(keepCompleted = keep) }
         }
+        override suspend fun setAlertStyle(style: AlertStyle) {
+            state.update { it.copy(alertStyle = style) }
+        }
+        override suspend fun setAlertSound(sound: AlertSound) {
+            state.update { it.copy(alertSound = sound) }
+        }
+        override suspend fun setRingWhenSilent(enabled: Boolean) {
+            state.update { it.copy(ringWhenSilent = enabled) }
+        }
+        override suspend fun setNotificationsPrompted(prompted: Boolean) {
+            state.update { it.copy(notificationsPrompted = prompted) }
+        }
     }
 
     private class RecordingAlertScheduler : AlertScheduler {
         var reconcileCount = 0
-        override suspend fun reconcile(reminders: List<Reminder>, now: Instant) {
+        var lastReportMissed = false
+        var testAlertProfiles = mutableListOf<AlertProfile>()
+        var clearedNotifiedIds = mutableListOf<String>()
+
+        override suspend fun reconcile(reminders: List<Reminder>, now: Instant, reportMissed: Boolean) {
             reconcileCount++
+            lastReportMissed = reportMissed
+        }
+
+        override suspend fun scheduleTestAlert(profile: AlertProfile) {
+            testAlertProfiles.add(profile)
+        }
+
+        override fun clearNotifiedForReminder(id: String) {
+            clearedNotifiedIds.add(id)
         }
     }
 
@@ -289,5 +317,29 @@ class RemindersViewModelTest {
         assertEquals(SwipeAction.NONE, s.swipeRightAction)
         assertFalse(s.swipeEnabled)
         assertTrue(s.keepCompleted)
+    }
+
+    @Test
+    fun alertProfileMutationsReconcileAndTriggerTestAlert() = runTest(testDispatcher) {
+        val (vm, _, scheduler) = createViewModel()
+        advanceUntilIdle()
+        val initialReconciles = scheduler.reconcileCount
+        assertTrue(scheduler.lastReportMissed)
+
+        vm.setAlertStyle(AlertStyle.SOUND_ONLY)
+        vm.setAlertSound(AlertSound.BELL)
+        vm.setRingWhenSilent(true)
+        advanceUntilIdle()
+
+        val profile = vm.uiState.value.settings.alertProfile
+        assertEquals(AlertStyle.SOUND_ONLY, profile.style)
+        assertEquals(AlertSound.BELL, profile.sound)
+        assertTrue(profile.ringWhenSilent)
+        assertTrue(scheduler.reconcileCount > initialReconciles)
+        assertFalse(scheduler.lastReportMissed)
+
+        vm.sendTestAlert()
+        advanceUntilIdle()
+        assertEquals(listOf(profile), scheduler.testAlertProfiles)
     }
 }

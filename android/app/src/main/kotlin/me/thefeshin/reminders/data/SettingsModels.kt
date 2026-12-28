@@ -1,5 +1,8 @@
 package me.thefeshin.reminders.data
 
+import me.thefeshin.reminders.alerts.AlertProfile
+import me.thefeshin.reminders.alerts.AlertSound
+import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.RepeatRule
 import me.thefeshin.reminders.core.RepeatUnit
 import java.time.DayOfWeek
@@ -36,8 +39,19 @@ data class AppSettings(
     val swipeEnabled: Boolean = true,
     val swipeLeftAction: SwipeAction = SwipeAction.DELETE,
     val swipeRightAction: SwipeAction = SwipeAction.MARK_DONE,
-    val keepCompleted: Boolean = false
-)
+    val keepCompleted: Boolean = false,
+    val alertStyle: AlertStyle = AlertStyle.SOUND_AND_VIBRATION,
+    val alertSound: AlertSound = AlertSound.SYSTEM_DEFAULT,
+    val ringWhenSilent: Boolean = false,
+    val notificationsPrompted: Boolean = false
+) {
+    val alertProfile: AlertProfile
+        get() = AlertProfile(
+            style = alertStyle,
+            sound = alertSound,
+            ringWhenSilent = ringWhenSilent
+        )
+}
 
 /**
  * Region-aware weekend defaults and localized weekday formatting matching the iPhone's

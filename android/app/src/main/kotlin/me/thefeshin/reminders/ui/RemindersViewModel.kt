@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import me.thefeshin.reminders.alerts.AlertCapabilities
+import me.thefeshin.reminders.alerts.AlertSound
+import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.CompletedEntry
 import me.thefeshin.reminders.core.Reminder
 import me.thefeshin.reminders.core.ReminderLine
@@ -106,7 +109,10 @@ data class RemindersUiState(
     val composerInitialPreview: Boolean = false,
     val undoPrompt: UndoPrompt? = null,
     val errorMessage: String? = null,
-    val swipeDemo: SwipeDemoSpec? = null
+    val swipeDemo: SwipeDemoSpec? = null,
+    val focusReminderId: String? = null,
+    val alertCapabilities: AlertCapabilities = AlertCapabilities.ALL_GRANTED,
+    val showNotificationRationale: Boolean = false
 ) {
     fun sections(zone: ZoneId = ZoneId.systemDefault()): List<ReminderSection> =
         ReminderSection.group(reminders, now = now, zone = zone)
@@ -129,13 +135,15 @@ class RemindersViewModel(
             effectiveAppearance = debugConfig.appearanceOverride ?: AppAppearance.SYSTEM,
             effectiveKeepCompleted = debugConfig.forceKeepCompleted,
             composerInitialPreview = debugConfig.notesPreview,
-            swipeDemo = debugConfig.swipeDemo
+            swipeDemo = debugConfig.swipeDemo,
+            focusReminderId = debugConfig.focusReminderId
         )
     )
     val uiState: StateFlow<RemindersUiState> = _uiState.asStateFlow()
 
     private val completingJobs = mutableMapOf<String, Job>()
     private var didApplyInitialDebugActions = false
+    private var lastReconciledProfileSignature: String? = null
 
     init {
         observeSettings()
@@ -147,11 +155,24 @@ class RemindersViewModel(
     private fun observeSettings() {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
+                val newSignature = settings.alertProfile.signature
+                val profileChanged = lastReconciledProfileSignature != null &&
+                    lastReconciledProfileSignature != newSignature
+                lastReconciledProfileSignature = newSignature
+
                 _uiState.update { state ->
                     state.copy(
                         settings = settings,
                         effectiveAppearance = debugConfig.appearanceOverride ?: settings.appearance,
                         effectiveKeepCompleted = debugConfig.forceKeepCompleted || settings.keepCompleted
+                    )
+                }
+
+                if (profileChanged && !_uiState.value.isLoading) {
+                    alertScheduler.reconcile(
+                        reminders = _uiState.value.reminders,
+                        now = currentNow(),
+                        reportMissed = false
                     )
                 }
             }
@@ -161,6 +182,15 @@ class RemindersViewModel(
     private fun loadInitial() {
         viewModelScope.launch {
             try {
+                if (debugConfig.alertStyleOverride != null) {
+                    settingsRepository.setAlertStyle(debugConfig.alertStyleOverride)
+                }
+                if (debugConfig.alertSoundOverride != null) {
+                    settingsRepository.setAlertSound(debugConfig.alertSoundOverride)
+                }
+                if (debugConfig.ringWhenSilentOverride != null) {
+                    settingsRepository.setRingWhenSilent(debugConfig.ringWhenSilentOverride)
+                }
                 if (debugConfig.seedTsvPath != null || debugConfig.seedCompletedTsvPath != null) {
                     repository.seedFrom(
                         remindersFile = debugConfig.seedTsvPath?.let(::File),
@@ -174,17 +204,28 @@ class RemindersViewModel(
                 val initialExpanded = computeInitialExpandedIds(loadedReminders, now)
 
                 _uiState.update { state ->
+                    val expanded = if (state.focusReminderId != null &&
+                        loadedReminders.any { it.id == state.focusReminderId }
+                    ) {
+                        initialExpanded + state.focusReminderId
+                    } else {
+                        initialExpanded
+                    }
                     state.copy(
                         isLoading = false,
                         reminders = loadedReminders,
                         completed = loadedCompleted,
                         now = now,
-                        expandedIds = initialExpanded,
+                        expandedIds = expanded,
                         errorMessage = null
                     )
                 }
                 applyDebugLaunchNavigation(loadedReminders)
-                alertScheduler.reconcile(loadedReminders, now)
+                alertScheduler.reconcile(
+                    reminders = loadedReminders,
+                    now = now,
+                    reportMissed = debugConfig.nowOverride == null
+                )
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Unable to load reminders.") }
             }
@@ -318,6 +359,45 @@ class RemindersViewModel(
         _uiState.update { it.copy(undoPrompt = null) }
     }
 
+    fun focusReminder(id: String?) {
+        if (id.isNullOrBlank()) return
+        _uiState.update { state ->
+            val nextExpanded = if (state.reminders.any { it.id == id }) {
+                state.expandedIds + id
+            } else {
+                state.expandedIds
+            }
+            state.copy(
+                activeScreen = ActiveScreen.LIST,
+                composerMode = null,
+                focusReminderId = id,
+                expandedIds = nextExpanded
+            )
+        }
+    }
+
+    fun consumeFocusReminder() {
+        _uiState.update { it.copy(focusReminderId = null) }
+    }
+
+    fun updateAlertCapabilities(capabilities: AlertCapabilities) {
+        _uiState.update { it.copy(alertCapabilities = capabilities) }
+    }
+
+    fun maybeShowNotificationRationale(shouldAsk: Boolean) {
+        if (debugConfig.skipNotificationPrompt) return
+        if (!shouldAsk) return
+        if (_uiState.value.settings.notificationsPrompted) return
+        _uiState.update { it.copy(showNotificationRationale = true) }
+    }
+
+    fun dismissNotificationRationale(markPrompted: Boolean = true) {
+        _uiState.update { it.copy(showNotificationRationale = false) }
+        if (markPrompted) {
+            viewModelScope.launch { settingsRepository.setNotificationsPrompted(true) }
+        }
+    }
+
     // MARK: - Settings Mutations
 
     fun setAppearance(appearance: AppAppearance) {
@@ -346,6 +426,25 @@ class RemindersViewModel(
 
     fun setKeepCompleted(keep: Boolean) {
         viewModelScope.launch { settingsRepository.setKeepCompleted(keep) }
+    }
+
+    fun setAlertStyle(style: AlertStyle) {
+        viewModelScope.launch { settingsRepository.setAlertStyle(style) }
+    }
+
+    fun setAlertSound(sound: AlertSound) {
+        viewModelScope.launch { settingsRepository.setAlertSound(sound) }
+    }
+
+    fun setRingWhenSilent(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setRingWhenSilent(enabled) }
+    }
+
+    fun sendTestAlert() {
+        val profile = _uiState.value.settings.alertProfile
+        viewModelScope.launch {
+            alertScheduler.scheduleTestAlert(profile)
+        }
     }
 
     // MARK: - CRUD Mutations
@@ -446,6 +545,10 @@ class RemindersViewModel(
             try {
                 val persisted = repository.updateReminder(id = reminder.id, line = line)
                 val now = currentNow()
+                val updatedReminder = persisted.firstOrNull { it.id == reminder.id }
+                if (updatedReminder == null || updatedReminder.dueRaw != reminder.dueRaw) {
+                    alertScheduler.clearNotifiedForReminder(reminder.id)
+                }
                 _uiState.update { it.copy(reminders = persisted, now = now, errorMessage = null) }
                 alertScheduler.reconcile(persisted, now)
             } catch (e: Exception) {
@@ -560,6 +663,7 @@ class RemindersViewModel(
                             errorMessage = null
                         )
                     }
+                    alertScheduler.clearNotifiedForReminder(current.id)
                     alertScheduler.reconcile(result.reminders, now)
                 } else {
                     refresh(userInitiated = false)
@@ -591,6 +695,7 @@ class RemindersViewModel(
                             errorMessage = null
                         )
                     }
+                    alertScheduler.clearNotifiedForReminder(current.id)
                     alertScheduler.reconcile(mutated.reminders, now)
                 } else {
                     refresh(userInitiated = false)
@@ -614,6 +719,7 @@ class RemindersViewModel(
                             errorMessage = null
                         )
                     }
+                    alertScheduler.clearNotifiedForReminder(current.id)
                     alertScheduler.reconcile(removed.reminders, now)
                 } else {
                     refresh(userInitiated = false)
@@ -652,6 +758,7 @@ class RemindersViewModel(
                             errorMessage = null
                         )
                     }
+                    alertScheduler.clearNotifiedForReminder(reminder.id)
                     alertScheduler.reconcile(removed.reminders, now)
                 } else {
                     refresh(userInitiated = false)

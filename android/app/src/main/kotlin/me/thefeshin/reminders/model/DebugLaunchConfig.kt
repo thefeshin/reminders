@@ -2,6 +2,9 @@ package me.thefeshin.reminders.model
 
 import android.content.Intent
 import me.thefeshin.reminders.BuildConfig
+import me.thefeshin.reminders.alerts.AlertIntents
+import me.thefeshin.reminders.alerts.AlertSound
+import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.ReminderTSVLine
 import me.thefeshin.reminders.data.AppAppearance
 import java.time.Instant
@@ -20,19 +23,33 @@ data class DebugLaunchConfig(
     val expandAll: Boolean = false,
     val expandFirst: Boolean = false,
     val expandId: String? = null,
+    val focusReminderId: String? = null,
     val appearanceOverride: AppAppearance? = null,
     val forceKeepCompleted: Boolean = false,
     val showCompleted: Boolean = false,
     val swipeDemo: SwipeDemoSpec? = null,
-    val nowOverride: Instant? = null
+    val nowOverride: Instant? = null,
+    val skipNotificationPrompt: Boolean = false,
+    val alertStyleOverride: AlertStyle? = null,
+    val alertSoundOverride: AlertSound? = null,
+    val ringWhenSilentOverride: Boolean? = null
 ) {
     companion object {
         val EMPTY = DebugLaunchConfig()
 
         fun fromIntent(intent: Intent?, zone: ZoneId = ZoneId.systemDefault()): DebugLaunchConfig {
-            if (!BuildConfig.DEBUG || intent == null) return EMPTY
+            val focusId = intent?.getStringExtra(AlertIntents.EXTRA_FOCUS_REMINDER_ID)
+                ?.takeIf { it.isNotBlank() }
+            if (!BuildConfig.DEBUG || intent == null) {
+                return if (focusId != null) DebugLaunchConfig(focusReminderId = focusId) else EMPTY
+            }
             val extras = intent.extras ?: return EMPTY
             val nowRaw = extras.getString("now")?.takeIf { it.isNotBlank() }
+            val ringOverride = if (extras.containsKey("ring_when_silent")) {
+                extras.getBoolean("ring_when_silent", false)
+            } else {
+                null
+            }
             return DebugLaunchConfig(
                 seedTsvPath = extras.getString("seed_tsv")?.takeIf { it.isNotBlank() },
                 seedCompletedTsvPath = extras.getString("seed_completed_tsv")?.takeIf { it.isNotBlank() },
@@ -42,11 +59,16 @@ data class DebugLaunchConfig(
                 expandAll = extras.getBoolean("expand_all", false),
                 expandFirst = extras.getBoolean("expand_first", false),
                 expandId = extras.getString("expand_id")?.takeIf { it.isNotBlank() },
+                focusReminderId = focusId,
                 appearanceOverride = AppAppearance.fromWireValue(extras.getString("appearance")),
                 forceKeepCompleted = extras.getBoolean("keep_completed", false),
                 showCompleted = extras.getBoolean("show_completed", false),
                 swipeDemo = SwipeDemoSpec.parse(extras.getString("swipe_demo")),
-                nowOverride = nowRaw?.let { ReminderTSVLine.parseDue(it, zone = zone) }
+                nowOverride = nowRaw?.let { ReminderTSVLine.parseDue(it, zone = zone) },
+                skipNotificationPrompt = extras.getBoolean("skip_notification_prompt", false),
+                alertStyleOverride = AlertStyle.fromWireValue(extras.getString("alert_style")),
+                alertSoundOverride = AlertSound.fromWireValue(extras.getString("alert_sound")),
+                ringWhenSilentOverride = ringOverride
             )
         }
     }
