@@ -170,7 +170,7 @@
       "expectedReencoded": "badmeta-1\t2026-12-29 09:00\tBad meta\tSome note"
     },
     {
-      "name": "valid-6-plus-fields-extra-ignored",
+      "name": "valid-6-plus-fields-extra-preserved",
       "line": "extra-1\t2026-12-29 09:00\tFuture line\tNote\t{\"repeat\":{\"every\":2,\"unit\":\"week\"}}\textra-col-6\textra-col-7",
       "valid": true,
       "expected": {
@@ -183,9 +183,47 @@
           "repeat": { "unit": "week", "every": 2 },
           "subtasks": [],
           "completedAt": null
+        },
+        "extraColumns": ["extra-col-6", "extra-col-7"]
+      },
+      "expectedReencoded": "extra-1\t2026-12-29 09:00\tFuture line\tNote\t{\"repeat\":{\"every\":2,\"unit\":\"week\"}}\textra-col-6\textra-col-7"
+    },
+    {
+      "name": "valid-6th-column-preserved-with-empty-notes-and-meta",
+      "line": "extra-2\t2026-12-29 09:00\tEmpty middle cols\t\t\textra-col-6",
+      "valid": true,
+      "expected": {
+        "id": "extra-2",
+        "due": "2026-12-29 09:00",
+        "title": "Empty middle cols",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
+        },
+        "extraColumns": ["extra-col-6"]
+      },
+      "expectedReencoded": "extra-2\t2026-12-29 09:00\tEmpty middle cols\t\t\textra-col-6"
+    },
+    {
+      "name": "valid-empty-due-normalized-to-someday",
+      "line": "empty-due-1\t\tEmpty due task",
+      "valid": true,
+      "expected": {
+        "id": "empty-due-1",
+        "due": "someday",
+        "title": "Empty due task",
+        "notesField": "",
+        "notes": "",
+        "meta": {
+          "repeat": null,
+          "subtasks": [],
+          "completedAt": null
         }
       },
-      "expectedReencoded": "extra-1\t2026-12-29 09:00\tFuture line\tNote\t{\"repeat\":{\"every\":2,\"unit\":\"week\"}}"
+      "expectedReencoded": "empty-due-1\tsomeday\tEmpty due task"
     },
     {
       "name": "valid-unicode-emoji-persian-rtl",
@@ -257,6 +295,173 @@
       "name": "invalid-comment-like-single-field",
       "line": "# this is a comment without tabs",
       "valid": false
+    }
+  ],
+  "parseDue": [
+    {
+      "name": "strict-valid-standard",
+      "raw": "2026-12-23 09:00",
+      "timeZone": "UTC",
+      "valid": true,
+      "expectedFormatted": "2026-12-23 09:00",
+      "expectedEpoch": 1798016400
+    },
+    {
+      "name": "strict-valid-midnight-jan-1",
+      "raw": "2026-01-01 00:00",
+      "timeZone": "UTC",
+      "valid": true,
+      "expectedFormatted": "2026-01-01 00:00",
+      "expectedEpoch": 1767225600
+    },
+    {
+      "name": "strict-valid-leap-day-2028",
+      "raw": "2028-02-29 23:59",
+      "timeZone": "UTC",
+      "valid": true,
+      "expectedFormatted": "2028-02-29 23:59",
+      "expectedEpoch": 1835481540
+    },
+    {
+      "name": "strict-valid-century-leap-day-2000",
+      "raw": "2000-02-29 12:00",
+      "timeZone": "UTC",
+      "valid": true,
+      "expectedFormatted": "2000-02-29 12:00"
+    },
+    {
+      "name": "strict-reject-feb-30-rollover",
+      "raw": "2026-02-30 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-non-leap-feb-29",
+      "raw": "2026-02-29 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-century-non-leap-2100",
+      "raw": "2100-02-29 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-apr-31",
+      "raw": "2026-04-31 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-unpadded-month-day-hour",
+      "raw": "2026-1-5 9:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-unpadded-day",
+      "raw": "2026-01-5 09:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-hour-24",
+      "raw": "2026-12-23 24:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-minute-60",
+      "raw": "2026-12-23 23:60",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-year-zero",
+      "raw": "0000-01-01 00:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-month-zero",
+      "raw": "2026-00-10 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-month-13",
+      "raw": "2026-13-10 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-day-zero",
+      "raw": "2026-12-00 10:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-extra-seconds",
+      "raw": "2026-12-23 09:00:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-leading-space",
+      "raw": " 2026-12-23 09:00",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-someday",
+      "raw": "someday",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-empty",
+      "raw": "",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "strict-reject-free-text",
+      "raw": "next quarter",
+      "timeZone": "UTC",
+      "valid": false
+    },
+    {
+      "name": "dst-europe-berlin-spring-gap-shifts-forward",
+      "raw": "2026-03-29 02:30",
+      "timeZone": "Europe/Berlin",
+      "valid": true,
+      "expectedFormatted": "2026-03-29 03:30",
+      "expectedEpoch": 1774747800
+    },
+    {
+      "name": "dst-europe-berlin-fall-overlap-earlier-instant",
+      "raw": "2026-10-25 02:30",
+      "timeZone": "Europe/Berlin",
+      "valid": true,
+      "expectedFormatted": "2026-10-25 02:30",
+      "expectedEpoch": 1792888200
+    },
+    {
+      "name": "dst-america-new-york-spring-gap-shifts-forward",
+      "raw": "2026-03-08 02:30",
+      "timeZone": "America/New_York",
+      "valid": true,
+      "expectedFormatted": "2026-03-08 03:30",
+      "expectedEpoch": 1772955000
+    },
+    {
+      "name": "dst-america-new-york-fall-overlap-earlier-instant",
+      "raw": "2026-11-01 01:30",
+      "timeZone": "America/New_York",
+      "valid": true,
+      "expectedFormatted": "2026-11-01 01:30",
+      "expectedEpoch": 1793511000
     }
   ],
   "makeLine": [
@@ -384,6 +589,33 @@
       "name": "file-crlf-without-trailing-newline",
       "text": "b\t2026-12-24 10:00\tSecond\r\na\t2026-12-23 09:00\tFirst",
       "expectedIDs": ["a", "b"]
+    },
+    {
+      "name": "file-leading-bom-stripped",
+      "text": "\uFEFFfirst\t2026-12-23 09:00\tFirst\nsecond\t2026-12-24 09:00\tSecond\n",
+      "expectedIDs": ["first", "second"]
+    },
+    {
+      "name": "file-double-bom-strips-only-one",
+      "text": "\uFEFF\uFEFFfirst\t2026-12-23 09:00\tFirst\n",
+      "expectedIDs": ["\uFEFFfirst"]
+    },
+    {
+      "name": "file-cr-and-mixed-line-endings",
+      "text": "c\t2026-12-25 09:00\tThird\ra\t2026-12-23 09:00\tFirst\r\nb\t2026-12-24 09:00\tSecond\r",
+      "expectedIDs": ["a", "b", "c"]
+    },
+    {
+      "name": "file-empty-due-and-invalid-dates-never-due",
+      "text": "past\t2026-12-20 09:00\tPast valid\nempty-due\t\tEmpty due\nfeb30\t2026-02-30 10:00\tFeb 30 rollover\nunpadded\t2026-1-5 9:00\tUnpadded\nhour24\t2026-12-20 24:00\tHour 24\nmin60\t2026-12-20 23:60\tMin 60\nalpha\t0000-bad\tFree text early\n",
+      "expectedIDs": ["alpha", "feb30", "unpadded", "past", "min60", "hour24", "empty-due"],
+      "expectedDueRawByID": {
+        "empty-due": "someday",
+        "feb30": "2026-02-30 10:00",
+        "unpadded": "2026-1-5 9:00"
+      },
+      "now": "2026-12-25 12:00",
+      "expectedDueIDs": ["past"]
     }
   ]
 }

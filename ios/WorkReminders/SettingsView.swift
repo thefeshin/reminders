@@ -46,6 +46,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     appearanceSection
+                    weekendSection
                     swipeActionsSection
                     completedSection
                     alertsSection
@@ -110,6 +111,58 @@ struct SettingsView: View {
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .wrCardSurface(colorScheme: colorScheme, shape: cardShape)
+        }
+    }
+
+    private var weekendSection: some View {
+        let orderedDays = WeekendDays.orderedWeekdays()
+        let selectedSet = Set(settings.weekendDays)
+        let atMaximum = selectedSet.count >= 6
+
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("WEEKEND")
+
+            HStack(spacing: 6) {
+                ForEach(orderedDays, id: \.self) { isoDay in
+                    let isSelected = selectedSet.contains(isoDay)
+                    let isDisabled = atMaximum && !isSelected
+                    let symbol = WeekendDays.shortSymbol(for: isoDay)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            settings.weekendDays = WeekendDays.toggling(isoDay, in: settings.weekendDays)
+                        }
+                    } label: {
+                        Text(symbol)
+                            .font(.footnote.weight(isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? Color.wrOnAccent : Color.wrInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(isSelected ? Color.wrAccent : Color.wrRaised)
+                            )
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(isDisabled ? 0.35 : 1.0)
+                    .disabled(isDisabled)
+                    .accessibilityLabel(symbol)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .wrCardSurface(colorScheme: colorScheme, shape: cardShape)
+
+            Text("Weekdays repeats skip these days. Each reminder keeps the weekend it was created with.")
+                .font(.footnote)
+                .foregroundStyle(Color.wrMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
         }
     }
 

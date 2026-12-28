@@ -5,16 +5,17 @@ import Foundation
 private struct FixtureRepeatRule: Decodable, Equatable {
     let unit: String
     let every: Int
+    let weekend: [Int]?
 
     func toRepeatRule() throws -> RepeatRule {
         guard let u = RepeatRule.Unit(rawValue: unit) else {
             throw FixtureError("unknown repeat unit '\(unit)'")
         }
-        return RepeatRule(unit: u, every: every)
+        return RepeatRule(unit: u, every: every, weekend: weekend)
     }
 
     static func from(_ rule: RepeatRule) -> FixtureRepeatRule {
-        FixtureRepeatRule(unit: rule.unit.rawValue, every: rule.every)
+        FixtureRepeatRule(unit: rule.unit.rawValue, every: rule.every, weekend: rule.weekend)
     }
 }
 
@@ -36,12 +37,14 @@ private struct FixtureMeta: Decodable, Equatable {
     let `repeat`: FixtureRepeatRule?
     let subtasks: [FixtureSubtask]
     let completedAt: String?
+    let unknownFields: [String: MetaJSONValue]?
 
     func toReminderMeta() throws -> ReminderMeta {
         ReminderMeta(
             repeatRule: try self.repeat?.toRepeatRule(),
             subtasks: subtasks.map { $0.toSubtask() },
-            completedAt: completedAt
+            completedAt: completedAt,
+            unknownFields: unknownFields ?? [:]
         )
     }
 
@@ -49,7 +52,8 @@ private struct FixtureMeta: Decodable, Equatable {
         FixtureMeta(
             repeat: m.repeatRule.map(FixtureRepeatRule.from),
             subtasks: m.subtasks.map(FixtureSubtask.from),
-            completedAt: m.completedAt
+            completedAt: m.completedAt,
+            unknownFields: m.unknownFields.isEmpty ? nil : m.unknownFields
         )
     }
 }
@@ -75,6 +79,7 @@ private struct LinesFixtureFile: Decodable {
         let notesField: String
         let notes: String
         let meta: FixtureMeta
+        let extraColumns: [String]?
     }
 
     struct ParseAndEncodeCase: Decodable {
@@ -86,6 +91,15 @@ private struct LinesFixtureFile: Decodable {
         let expectedLegacyDetails: [FixtureDetailPart]?
     }
 
+    struct ParseDueCase: Decodable {
+        let name: String
+        let raw: String
+        let timeZone: String
+        let valid: Bool
+        let expectedFormatted: String?
+        let expectedEpoch: Int?
+    }
+
     struct MakeLineCase: Decodable {
         let name: String
         let id: String
@@ -93,6 +107,7 @@ private struct LinesFixtureFile: Decodable {
         let title: String
         let notes: String
         let meta: FixtureMeta
+        let extraColumns: [String]?
         let expectedLine: String
     }
 
@@ -108,9 +123,13 @@ private struct LinesFixtureFile: Decodable {
         let name: String
         let text: String
         let expectedIDs: [String]
+        let expectedDueRawByID: [String: String]?
+        let now: String?
+        let expectedDueIDs: [String]?
     }
 
     let parseAndEncode: [ParseAndEncodeCase]
+    let parseDue: [ParseDueCase]?
     let makeLine: [MakeLineCase]
     let makeID: [MakeIDCase]
     let parseReminders: [ParseRemindersCase]
@@ -158,6 +177,7 @@ private struct RepeatFixtureFile: Decodable {
         let now: String
         let timeZone: String
         let expected: String
+        let expectedEpoch: Int?
     }
     struct ShortLabelCase: Decodable {
         let name: String
@@ -651,7 +671,8 @@ enum FixtureRunner {
                     title: tsv.title,
                     notesField: tsv.notesField,
                     notes: tsv.notes,
-                    meta: FixtureMeta.from(tsv.meta)
+                    meta: FixtureMeta.from(tsv.meta),
+                    extraColumns: tsv.extraColumns.isEmpty ? nil : tsv.extraColumns
                 )
                 try checkEqual(actual, exp, "parsed fields")
                 if let expReencoded = tc.expectedReencoded {
@@ -664,6 +685,30 @@ enum FixtureRunner {
             }
         }
 
+        for tc in suite.parseDue ?? [] {
+            runCase(tc.name) {
+                guard let tz = TimeZone(identifier: tc.timeZone) else {
+                    throw FixtureError("invalid timeZone '\(tc.timeZone)'")
+                }
+                let parsed = ReminderTSVLine.parseDue(tc.raw, timeZone: tz)
+                if !tc.valid {
+                    if let parsed {
+                        throw FixtureError("expected parseDue('\(tc.raw)') to return nil, got \(ReminderTSVLine.formatDue(parsed, timeZone: tz))")
+                    }
+                    return
+                }
+                guard let date = parsed else {
+                    throw FixtureError("expected parseDue('\(tc.raw)') to succeed, got nil")
+                }
+                if let expFormatted = tc.expectedFormatted {
+                    try checkEqual(ReminderTSVLine.formatDue(date, timeZone: tz), expFormatted, "formatted due")
+                }
+                if let expEpoch = tc.expectedEpoch {
+                    try checkEqual(Int(date.timeIntervalSince1970), expEpoch, "epoch seconds")
+                }
+            }
+        }
+
         for tc in suite.makeLine {
             runCase(tc.name) {
                 let meta = try tc.meta.toReminderMeta()
@@ -672,7 +717,8 @@ enum FixtureRunner {
                     dueRaw: tc.dueRaw,
                     title: tc.title,
                     notes: tc.notes,
-                    meta: meta
+                    meta: meta,
+                    extraColumns: tc.extraColumns ?? []
                 )
                 try checkEqual(actual, tc.expectedLine, "ReminderLine.make")
             }
@@ -699,6 +745,19 @@ enum FixtureRunner {
             runCase(tc.name) {
                 let reminders = ReminderParser.parseReminders(from: tc.text)
                 try checkEqual(reminders.map(\.id), tc.expectedIDs, "sorted IDs")
+                if let expectedDueRawByID = tc.expectedDueRawByID {
+                    let byID = Dictionary(uniqueKeysWithValues: reminders.map { ($0.id, $0.dueRaw) })
+                    for (id, expectedDue) in expectedDueRawByID {
+                        try checkEqual(byID[id], expectedDue, "dueRaw for '\(id)'")
+                    }
+                }
+                if let nowStr = tc.now, let expectedDueIDs = tc.expectedDueIDs {
+                    guard let nowDate = ReminderTSVLine.parseDue(nowStr) else {
+                        throw FixtureError("invalid now '\(nowStr)'")
+                    }
+                    let actualDueIDs = reminders.filter { $0.isDue(at: nowDate, nowRaw: nowStr) }.map(\.id)
+                    try checkEqual(actualDueIDs, expectedDueIDs, "due IDs at \(nowStr)")
+                }
             }
         }
     }
@@ -754,23 +813,20 @@ enum FixtureRunner {
                 cal.locale = Locale(identifier: "en_US_POSIX")
                 cal.timeZone = tz
 
-                let fmt = DateFormatter()
-                fmt.locale = Locale(identifier: "en_US_POSIX")
-                fmt.calendar = cal
-                fmt.timeZone = tz
-                fmt.dateFormat = "yyyy-MM-dd HH:mm"
-
-                guard let dueDate = fmt.date(from: tc.due) else {
+                guard let dueDate = ReminderTSVLine.parseDue(tc.due, timeZone: tz) else {
                     throw FixtureError("failed to parse due '\(tc.due)'")
                 }
-                guard let nowDate = fmt.date(from: tc.now) else {
+                guard let nowDate = ReminderTSVLine.parseDue(tc.now, timeZone: tz) else {
                     throw FixtureError("failed to parse now '\(tc.now)'")
                 }
 
                 let rule = try tc.rule.toRepeatRule()
                 let nextDate = rule.nextDue(after: dueDate, now: nowDate, calendar: cal)
-                let actual = fmt.string(from: nextDate)
+                let actual = ReminderTSVLine.formatDue(nextDate, timeZone: tz)
                 try checkEqual(actual, tc.expected, "nextDue")
+                if let expEpoch = tc.expectedEpoch {
+                    try checkEqual(Int(nextDate.timeIntervalSince1970), expEpoch, "nextDue epoch")
+                }
             }
         }
 

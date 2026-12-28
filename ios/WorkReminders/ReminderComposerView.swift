@@ -3,6 +3,7 @@ import UIKit
 
 struct ReminderComposerView: View {
     let mode: ComposerMode
+    let weekendDays: [Int]
     let onSave: (ReminderDraftInput) -> Void
     let onDelete: ((Reminder) -> Void)?
 
@@ -95,13 +96,22 @@ struct ReminderComposerView: View {
         RepeatPreset(title: "Every year", rule: RepeatRule(unit: .year, every: 1)),
     ]
 
+    private static func matchesPreset(_ preset: RepeatPreset, rule: RepeatRule) -> Bool {
+        if preset.rule.unit == .weekday {
+            return rule.unit == .weekday
+        }
+        return preset.rule == rule
+    }
+
     init(
         mode: ComposerMode,
         now: Date = Date(),
+        weekendDays: [Int] = WeekendDays.systemDefault(),
         onSave: @escaping (ReminderDraftInput) -> Void,
         onDelete: ((Reminder) -> Void)? = nil
     ) {
         self.mode = mode
+        self.weekendDays = weekendDays
         self.onSave = onSave
         self.onDelete = onDelete
 
@@ -139,7 +149,7 @@ struct ReminderComposerView: View {
             let existingRule = reminder.repeatRule
             _repeatRule = State(initialValue: existingRule)
             if let existingRule {
-                let matchesPreset = Self.repeatPresets.contains(where: { $0.rule == existingRule })
+                let matchesPreset = Self.repeatPresets.contains(where: { Self.matchesPreset($0, rule: existingRule) })
                 _isCustomRepeat = State(initialValue: !matchesPreset)
                 _customEvery = State(initialValue: min(99, max(1, existingRule.every)))
                 _customUnit = State(initialValue: CustomRepeatUnit(ruleUnit: existingRule.unit))
@@ -222,7 +232,7 @@ struct ReminderComposerView: View {
         guard isDateSelected, let rule = repeatRule else {
             return "Never"
         }
-        if !isCustomRepeat, let preset = Self.repeatPresets.first(where: { $0.rule == rule }) {
+        if !isCustomRepeat, let preset = Self.repeatPresets.first(where: { Self.matchesPreset($0, rule: rule) }) {
             return preset.title
         }
         return rule.shortLabel
@@ -767,7 +777,7 @@ struct ReminderComposerView: View {
                         Button {
                             selectRepeatPreset(preset.rule)
                         } label: {
-                            if !isCustomRepeat && repeatRule == preset.rule {
+                            if !isCustomRepeat, let current = repeatRule, Self.matchesPreset(preset, rule: current) {
                                 Label(preset.title, systemImage: "checkmark")
                             } else {
                                 Text(preset.title)
@@ -824,14 +834,24 @@ struct ReminderComposerView: View {
                 }
                 .padding(.top, 4)
                 .transition(.opacity)
+            } else if let skips = repeatRule?.skipsCaption() {
+                Text(skips)
+                    .font(.caption)
+                    .foregroundStyle(Color.wrMuted)
             }
         }
     }
 
     private func selectRepeatPreset(_ rule: RepeatRule?) {
+        let resolved: RepeatRule?
+        if let rule, rule.unit == .weekday {
+            resolved = RepeatRule(unit: .weekday, every: 1, weekend: weekendDays)
+        } else {
+            resolved = rule
+        }
         withAnimation(pickerAnimation) {
             isCustomRepeat = false
-            repeatRule = rule
+            repeatRule = resolved
         }
     }
 

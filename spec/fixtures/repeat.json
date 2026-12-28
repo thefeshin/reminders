@@ -287,6 +287,106 @@
       "now": "2022-09-21 09:00",
       "timeZone": "Asia/Tehran",
       "expected": "2022-09-22 09:00"
+    },
+    {
+      "name": "dst-europe-berlin-spring-gap-0230-shifts-forward",
+      "due": "2026-03-28 02:30",
+      "rule": { "unit": "day", "every": 1 },
+      "now": "2026-03-28 02:30",
+      "timeZone": "Europe/Berlin",
+      "expected": "2026-03-29 03:30",
+      "expectedEpoch": 1774747800
+    },
+    {
+      "name": "dst-europe-berlin-spring-gap-0230-k2-no-drift",
+      "due": "2026-03-28 02:30",
+      "rule": { "unit": "day", "every": 1 },
+      "now": "2026-03-29 04:00",
+      "timeZone": "Europe/Berlin",
+      "expected": "2026-03-30 02:30",
+      "expectedEpoch": 1774830600
+    },
+    {
+      "name": "dst-europe-berlin-fall-overlap-0230-earlier-instant",
+      "due": "2026-10-24 02:30",
+      "rule": { "unit": "day", "every": 1 },
+      "now": "2026-10-24 02:30",
+      "timeZone": "Europe/Berlin",
+      "expected": "2026-10-25 02:30",
+      "expectedEpoch": 1792888200
+    },
+    {
+      "name": "dst-europe-berlin-fall-overlap-0230-k2",
+      "due": "2026-10-24 02:30",
+      "rule": { "unit": "day", "every": 1 },
+      "now": "2026-10-25 03:00",
+      "timeZone": "Europe/Berlin",
+      "expected": "2026-10-26 02:30",
+      "expectedEpoch": 1792978200
+    },
+    {
+      "name": "weekday-weekend-5-thursday-skips-friday-to-saturday",
+      "due": "2026-12-24 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [5] },
+      "now": "2026-12-24 09:00",
+      "timeZone": "UTC",
+      "expected": "2026-12-26 09:00"
+    },
+    {
+      "name": "weekday-weekend-5-across-month-and-year-end",
+      "due": "2026-12-31 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [5] },
+      "now": "2026-12-31 09:00",
+      "timeZone": "Asia/Tehran",
+      "expected": "2027-01-02 09:00"
+    },
+    {
+      "name": "weekday-weekend-5-every-gt-1-normalized",
+      "due": "2026-12-24 09:00",
+      "rule": { "unit": "weekday", "every": 3, "weekend": [5] },
+      "now": "2026-12-24 09:00",
+      "timeZone": "UTC",
+      "expected": "2026-12-26 09:00"
+    },
+    {
+      "name": "weekday-weekend-5-6-thursday-skips-to-sunday",
+      "due": "2026-12-24 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [5, 6] },
+      "now": "2026-12-24 09:00",
+      "timeZone": "UTC",
+      "expected": "2026-12-27 09:00"
+    },
+    {
+      "name": "weekday-weekend-5-6-across-month-end",
+      "due": "2026-12-31 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [5, 6] },
+      "now": "2026-12-31 09:00",
+      "timeZone": "UTC",
+      "expected": "2027-01-03 09:00"
+    },
+    {
+      "name": "weekday-weekend-6-7-explicit-across-month-end",
+      "due": "2027-01-29 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [6, 7] },
+      "now": "2027-01-29 09:00",
+      "timeZone": "UTC",
+      "expected": "2027-02-01 09:00"
+    },
+    {
+      "name": "weekday-weekend-7-saturday-skips-sunday-to-monday",
+      "due": "2026-12-26 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [7] },
+      "now": "2026-12-26 09:00",
+      "timeZone": "UTC",
+      "expected": "2026-12-28 09:00"
+    },
+    {
+      "name": "weekday-weekend-7-across-month-end",
+      "due": "2027-01-30 09:00",
+      "rule": { "unit": "weekday", "every": 1, "weekend": [7] },
+      "now": "2027-01-30 09:00",
+      "timeZone": "UTC",
+      "expected": "2027-02-01 09:00"
     }
   ],
   "shortLabel": [
@@ -299,6 +399,8 @@
     { "name": "label-yearly", "rule": { "unit": "year", "every": 1 }, "expected": "Yearly" },
     { "name": "label-every-2-years", "rule": { "unit": "year", "every": 2 }, "expected": "Every 2 years" },
     { "name": "label-weekdays", "rule": { "unit": "weekday", "every": 1 }, "expected": "Weekdays" },
-    { "name": "label-weekdays-normalizes-every", "rule": { "unit": "weekday", "every": 5 }, "expected": "Weekdays" }
+    { "name": "label-weekdays-normalizes-every", "rule": { "unit": "weekday", "every": 5 }, "expected": "Weekdays" },
+    { "name": "label-weekdays-custom-weekend-5", "rule": { "unit": "weekday", "every": 1, "weekend": [5] }, "expected": "Weekdays" },
+    { "name": "label-weekdays-custom-weekend-5-6", "rule": { "unit": "weekday", "every": 1, "weekend": [5, 6] }, "expected": "Weekdays" }
   ]
 }

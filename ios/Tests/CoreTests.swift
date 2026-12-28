@@ -116,13 +116,20 @@ private func testIsDueParseableAndUnparsable() throws {
     let past = Reminder(id: "b", dueRaw: "2026-12-23 09:59", dueDate: Format.parseDue("2026-12-23 09:59"), title: "Past", details: [])
     let future = Reminder(id: "c", dueRaw: "2026-12-23 10:01", dueDate: Format.parseDue("2026-12-23 10:01"), title: "Future", details: [])
     let someday = Reminder(id: "d", dueRaw: "someday", dueDate: nil, title: "Someday", details: [])
-    let oldBad = Reminder(id: "e", dueRaw: "2025-99-99", dueDate: nil, title: "Old bad", details: [])
+    let oldBad = Reminder(id: "e", dueRaw: "2025-99-99", dueDate: Format.parseDue("2025-99-99"), title: "Old bad", details: [])
+    let feb30 = Reminder(id: "f", dueRaw: "2026-02-30 10:00", dueDate: Format.parseDue("2026-02-30 10:00"), title: "Feb 30", details: [])
+    let unpadded = Reminder(id: "g", dueRaw: "2026-1-5 9:00", dueDate: Format.parseDue("2026-1-5 9:00"), title: "Unpadded", details: [])
+    let emptyDueParsed = ReminderParser.parseReminders(from: "h\t\tEmpty due\n")[0]
 
     try expect(exact.isDue(at: now, nowRaw: nowRaw), "exact due minute should be due")
     try expect(past.isDue(at: now, nowRaw: nowRaw), "past minute should be due")
     try expect(!future.isDue(at: now, nowRaw: nowRaw), "future minute should not be due")
     try expect(!someday.isDue(at: now, nowRaw: nowRaw), "'someday' should not be due")
-    try expect(oldBad.isDue(at: now, nowRaw: nowRaw), "lexicographically earlier unparsable date should be due")
+    try expect(!oldBad.isDue(at: now, nowRaw: nowRaw), "free-text unparsable date is never due")
+    try expect(feb30.dueDate == nil && !feb30.isDue(at: now, nowRaw: nowRaw), "invalid calendar date does not roll over and is never due")
+    try expect(unpadded.dueDate == nil && !unpadded.isDue(at: now, nowRaw: nowRaw), "unpadded date is free text and never due")
+    try expectEqual(emptyDueParsed.dueRaw, "someday", "empty due reads as someday")
+    try expect(!emptyDueParsed.isDue(at: now, nowRaw: nowRaw), "empty due is never due")
 }
 
 // MARK: - Schedule formatting tests
@@ -2378,6 +2385,45 @@ private func testSyncProviderDetect() throws {
     try expectEqual(SyncProvider.local.cloudStatusName, "the cloud")
 }
 
+// MARK: - WeekendDays tests
+
+private func testWeekendDaysHelpers() throws {
+    var usCal = Calendar(identifier: .gregorian)
+    usCal.locale = Locale(identifier: "en_US")
+    try expectEqual(WeekendDays.systemDefault(calendar: usCal), [6, 7], "en_US weekend is Sat+Sun")
+    try expectEqual(WeekendDays.orderedWeekdays(calendar: usCal), [7, 1, 2, 3, 4, 5, 6], "en_US starts on Sun")
+    try expectEqual(WeekendDays.skipsCaption(for: [6, 7], calendar: usCal), "Skips Sat & Sun")
+    try expectEqual(WeekendDays.skipsCaption(for: [5], calendar: usCal), "Skips Fri")
+    try expectEqual(WeekendDays.skipsCaption(for: [4, 5, 6], calendar: usCal), "Skips Thu, Fri & Sat")
+
+    var faCal = Calendar(identifier: .gregorian)
+    faCal.locale = Locale(identifier: "fa_IR")
+    try expectEqual(WeekendDays.systemDefault(calendar: faCal), [5], "fa_IR weekend is Fri")
+    try expectEqual(WeekendDays.orderedWeekdays(calendar: faCal), [6, 7, 1, 2, 3, 4, 5], "fa_IR starts on Sat")
+
+    // Toggling enforces 1...6 invariant
+    try expectEqual(WeekendDays.toggling(5, in: [5]), [5], "cannot deselect last remaining day")
+    try expectEqual(WeekendDays.toggling(6, in: [5]), [5, 6], "adds second day sorted")
+    try expectEqual(WeekendDays.toggling(7, in: [1, 2, 3, 4, 5, 6]), [1, 2, 3, 4, 5, 6], "cannot select all 7 days")
+    try expectEqual(WeekendDays.toggling(6, in: [1, 2, 3, 4, 5, 6]), [1, 2, 3, 4, 5], "removes 6th day")
+
+    // RepeatRule.skipsCaption
+    try expectEqual(RepeatRule(unit: .day, every: 1).skipsCaption(calendar: usCal), nil)
+    try expectEqual(RepeatRule(unit: .weekday, every: 1).skipsCaption(calendar: usCal), "Skips Sat & Sun")
+    try expectEqual(RepeatRule(unit: .weekday, every: 1, weekend: [5]).skipsCaption(calendar: usCal), "Skips Fri")
+
+    // loadOrInitialize stores once, then honors edits
+    let suiteName = "wr-weekend-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let initial = WeekendDays.loadOrInitialize(from: defaults, key: "settings.weekendDays", calendar: faCal)
+    try expectEqual(initial, [5], "first launch stores region weekend")
+    // Subsequent launch with a different calendar still reads stored value
+    let persisted = WeekendDays.loadOrInitialize(from: defaults, key: "settings.weekendDays", calendar: usCal)
+    try expectEqual(persisted, [5], "stored weekend is not overwritten on subsequent launch")
+}
+
 // MARK: - Runner
 
 @main
@@ -2434,6 +2480,7 @@ struct CoreTestsMain {
             ("shouldBeginHorizontalSwipePredicate", testShouldBeginHorizontalSwipePredicate),
             ("swipeVisualOffsetAndDemoSpec", testSwipeVisualOffsetAndDemoSpec),
             ("syncProviderDetect", testSyncProviderDetect),
+            ("weekendDaysHelpers", testWeekendDaysHelpers),
         ]
 
         var failures = 0

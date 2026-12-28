@@ -174,7 +174,7 @@ struct ReminderRowView: View {
                     scheduleTimeLabel
                         .lineLimit(1)
 
-                    metadataChips
+                    metadataChips(allowTruncate: false)
                 }
 
                 wrappedScheduleLine
@@ -187,7 +187,7 @@ struct ReminderRowView: View {
             scheduleTimeLabel
 
             HStack(spacing: 10) {
-                metadataChips
+                metadataChips(allowTruncate: true)
             }
         }
     }
@@ -206,17 +206,22 @@ struct ReminderRowView: View {
     }
 
     @ViewBuilder
-    private var metadataChips: some View {
+    private func metadataChips(allowTruncate: Bool) -> some View {
         if let rule = reminder.repeatRule {
+            let skips = rule.skipsCaption()
+            let repeatText = skips.map { "\(rule.shortLabel) · \($0)" } ?? rule.shortLabel
+            let a11yText = skips.map { "Repeats \(rule.shortLabel), \($0)" } ?? "Repeats \(rule.shortLabel)"
+
             HStack(spacing: 3) {
                 Image(systemName: "repeat")
-                Text(rule.shortLabel)
+                Text(repeatText)
+                    .lineLimit(1)
             }
             .font(.caption)
             .foregroundStyle(Color.wrMuted)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: !allowTruncate, vertical: false)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Repeats \(rule.shortLabel)")
+            .accessibilityLabel(a11yText)
         }
 
         if !reminder.subtasks.isEmpty {

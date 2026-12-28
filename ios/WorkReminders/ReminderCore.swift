@@ -20,6 +20,7 @@ struct Reminder: Identifiable, Equatable, Sendable {
     let details: [DetailPart]
     let notes: String
     let meta: ReminderMeta
+    let extraColumns: [String]
 
     init(
         id: String,
@@ -28,7 +29,8 @@ struct Reminder: Identifiable, Equatable, Sendable {
         title: String,
         details: [DetailPart],
         notes: String? = nil,
-        meta: ReminderMeta = .empty
+        meta: ReminderMeta = .empty,
+        extraColumns: [String] = []
     ) {
         self.id = id
         self.dueRaw = dueRaw
@@ -37,6 +39,7 @@ struct Reminder: Identifiable, Equatable, Sendable {
         self.details = details
         self.notes = notes ?? ReminderLine.notesText(from: details)
         self.meta = meta
+        self.extraColumns = extraColumns
     }
 
     var repeatRule: RepeatRule? {
@@ -56,12 +59,10 @@ struct Reminder: Identifiable, Equatable, Sendable {
     }
 
     func isDue(at now: Date, nowRaw: String) -> Bool {
-        if let dueDate {
-            // Due timestamps carry minute precision (seconds == 0), so
-            // dueDate <= now is true iff the due minute is at or before now.
-            return dueDate <= now
-        }
-        return dueRaw <= nowRaw
+        guard let dueDate else { return false }
+        // Due timestamps carry minute precision (seconds == 0), so
+        // dueDate <= now is true iff the due minute is at or before now.
+        return dueDate <= now
     }
 
     func isWithin24Hours(at now: Date, nowRaw: String) -> Bool {
@@ -161,7 +162,8 @@ enum ReminderParser {
                 title: tsv.title,
                 details: parts,
                 notes: tsv.notes,
-                meta: tsv.meta
+                meta: tsv.meta,
+                extraColumns: tsv.extraColumns
             ))
         }
         return result.sorted { lhs, rhs in
@@ -172,6 +174,7 @@ enum ReminderParser {
         }
     }
 
+    // Legacy: not part of the shared format
     static func parseDetails(_ raw: String) -> [DetailPart] {
         guard !raw.isEmpty else { return [] }
         return raw.components(separatedBy: " ;; ").compactMap { chunk in
@@ -184,12 +187,7 @@ enum ReminderParser {
     }
 
     static func splitLines(_ text: String) -> [String] {
-        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map { line -> String in
-            line.hasSuffix("\r") ? String(line.dropLast()) : String(line)
-        }
-        // Drop the trailing empty element produced by a final newline.
-        if lines.last == "" { lines.removeLast() }
-        return lines
+        ReminderTSVLine.splitLines(text)
     }
 
     static func firstField(of line: String) -> String {
@@ -274,7 +272,14 @@ enum ReminderLine {
         }.joined(separator: "\n")
     }
 
-    static func make(id: String, dueRaw: String, title: String, notes: String, meta: ReminderMeta) -> String {
+    static func make(
+        id: String,
+        dueRaw: String,
+        title: String,
+        notes: String,
+        meta: ReminderMeta,
+        extraColumns: [String] = []
+    ) -> String {
         let cleanID = sanitizeField(id)
         let cleanDue = sanitizeField(dueRaw)
         let dueStr = cleanDue.isEmpty ? undatedDue : cleanDue
@@ -287,12 +292,20 @@ enum ReminderLine {
             due: dueStr,
             title: cleanTitle,
             notesField: detailsStr,
-            meta: activeMeta
+            meta: activeMeta,
+            extraColumns: extraColumns
         ).text
     }
 
-    static func make(id: String, due: Date?, title: String, notes: String, meta: ReminderMeta) -> String {
-        make(id: id, dueRaw: dueField(for: due), title: title, notes: notes, meta: meta)
+    static func make(
+        id: String,
+        due: Date?,
+        title: String,
+        notes: String,
+        meta: ReminderMeta,
+        extraColumns: [String] = []
+    ) -> String {
+        make(id: id, dueRaw: dueField(for: due), title: title, notes: notes, meta: meta, extraColumns: extraColumns)
     }
 }
 
@@ -356,6 +369,7 @@ private struct ReminderContentKey: Hashable {
     let title: String
     let details: String
     let meta: String
+    let extraColumns: [String]
 }
 
 private struct CanonicalReminderKey: Hashable {
@@ -364,6 +378,7 @@ private struct CanonicalReminderKey: Hashable {
     let title: String
     let details: String
     let meta: String
+    let extraColumns: [String]
 }
 
 func mergeReminderTexts(folder: String, device: String) -> (text: String, addedFromDevice: Int) {
@@ -381,7 +396,8 @@ func mergeReminderTexts(folder: String, device: String) -> (text: String, addedF
                 due: tsv.due,
                 title: tsv.title,
                 details: tsv.notesField,
-                meta: tsv.meta.encodedField
+                meta: tsv.meta.encodedField,
+                extraColumns: tsv.extraColumns
             ))
         }
     }
@@ -393,7 +409,8 @@ func mergeReminderTexts(folder: String, device: String) -> (text: String, addedF
             due: tsv.due,
             title: tsv.title,
             details: tsv.notesField,
-            meta: tsv.meta.encodedField
+            meta: tsv.meta.encodedField,
+            extraColumns: tsv.extraColumns
         )
         if existingIDs.contains(tsv.id) || existingContents.contains(contentKey) {
             continue
@@ -417,7 +434,8 @@ private func canonicalReminderSet(in text: String) -> Set<CanonicalReminderKey> 
             due: tsv.due,
             title: tsv.title,
             details: tsv.notesField,
-            meta: tsv.meta.encodedField
+            meta: tsv.meta.encodedField,
+            extraColumns: tsv.extraColumns
         ))
     }
     return set
@@ -462,11 +480,11 @@ enum Format {
     }
 
     static func parseDue(_ raw: String) -> Date? {
-        withLock { dueParser.date(from: raw) }
+        ReminderTSVLine.parseDue(raw)
     }
 
     static func rawMinute(_ date: Date) -> String {
-        withLock { dueParser.string(from: date) }
+        ReminderTSVLine.formatDue(date)
     }
 
     static func headerDate(_ date: Date) -> String {

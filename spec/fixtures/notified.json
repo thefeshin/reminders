@@ -41,6 +41,20 @@
       "id": "item-1",
       "due": "2026-12-25 09:00",
       "expected": false
+    },
+    {
+      "name": "match-strips-leading-bom-and-splits-cr-crlf",
+      "fileText": "\uFEFFbom-id\t2026-12-25 09:00\rcr-id\t2026-12-26 10:00\r\ncrlf-id\t2026-12-27 11:00\r\n",
+      "id": "bom-id",
+      "due": "2026-12-25 09:00",
+      "expected": true
+    },
+    {
+      "name": "match-cr-separated-second-entry",
+      "fileText": "\uFEFFbom-id\t2026-12-25 09:00\rcr-id\t2026-12-26 10:00\r\n",
+      "id": "cr-id",
+      "due": "2026-12-26 10:00",
+      "expected": true
     }
   ],
   "belongsTo": [
@@ -115,6 +129,12 @@
       "name": "clear-absent-id-unchanged",
       "existingText": "item-b\t2026-12-24 10:00\n",
       "id": "item-z",
+      "expectedText": "item-b\t2026-12-24 10:00\n"
+    },
+    {
+      "name": "clear-strips-bom-and-normalizes-cr-crlf-to-lf",
+      "existingText": "\uFEFFitem-a\t2026-12-24 09:00\ritem-b\t2026-12-24 10:00\r\n",
+      "id": "item-a",
       "expectedText": "item-b\t2026-12-24 10:00\n"
     }
   ]

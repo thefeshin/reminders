@@ -29,6 +29,12 @@
       "line": "shop-1\tsomeday\tخرید\t\t{\"subtasks\":[{\"done\":false,\"id\":\"fa0001\",\"title\":\"نان / شیر 🥖\"}]}",
       "subtaskID": "fa0001",
       "expectedLine": "shop-1\tsomeday\tخرید\t\t{\"subtasks\":[{\"done\":true,\"id\":\"fa0001\",\"title\":\"نان / شیر 🥖\"}]}"
+    },
+    {
+      "name": "toggle-preserves-unknown-meta-and-extra-columns",
+      "line": "future-1\t2026-12-27 09:30\tFuture\tNote\t{\"futureKey\":42,\"subtasks\":[{\"done\":false,\"id\":\"s1aaaa\",\"title\":\"Do it\"}]}\tcol6\tcol7",
+      "subtaskID": "s1aaaa",
+      "expectedLine": "future-1\t2026-12-27 09:30\tFuture\tNote\t{\"futureKey\":42,\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Do it\"}]}\tcol6\tcol7"
     }
   ],
   "set": [

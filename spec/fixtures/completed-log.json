@@ -27,6 +27,15 @@
         "b\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
         "a\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}"
       ]
+    },
+    {
+      "name": "entries-bom-and-cr-line-endings",
+      "text": "\uFEFFa\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}\rb\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}\r",
+      "expectedIDs": ["b", "a"],
+      "expectedLines": [
+        "b\t2026-12-28 09:00\tSecond\t\t{\"completedAt\":\"2026-12-28 10:00\"}",
+        "a\t2026-12-27 09:00\tFirst\t\t{\"completedAt\":\"2026-12-27 10:00\"}"
+      ]
     }
   ],
   "append": [
@@ -95,6 +104,13 @@
       "expectNewID": true,
       "expectedIDPrefix": "send-stand-up-notes-",
       "expectedRest": "\t2026-12-28 09:30\tSend stand-up notes\tSummary\t{\"subtasks\":[{\"done\":true,\"id\":\"s1aaaa\",\"title\":\"Collect\"}]}"
+    },
+    {
+      "name": "restore-preserves-unknown-meta-and-extra-columns",
+      "entryLine": "future-1\t2026-12-28 09:30\tFuture task\tNote\t{\"completedAt\":\"2026-12-28 14:05\",\"futureKey\":\"keep\"}\tcol6\tcol7",
+      "existingIDs": [],
+      "expectNewID": false,
+      "expectedLine": "future-1\t2026-12-28 09:30\tFuture task\tNote\t{\"futureKey\":\"keep\"}\tcol6\tcol7"
     }
   ],
   "merge": [

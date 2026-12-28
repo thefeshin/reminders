@@ -71,6 +71,7 @@ enum MacSettingsKeys {
     static let soundInFocus = "settings.soundInFocus"
     static let keepCompleted = "settings.keepCompleted"
     static let syncFolderPath = "settings.syncFolderPath"
+    static let weekendDays = "settings.weekendDays"
 }
 
 enum SyncFolderSource: Equatable {
@@ -661,6 +662,7 @@ struct Reminder: Identifiable, Equatable {
     let details: [DetailPart]
     let notes: String
     let meta: ReminderMeta
+    let extraColumns: [String]
 
     init(
         id: String,
@@ -669,7 +671,8 @@ struct Reminder: Identifiable, Equatable {
         title: String,
         details: [DetailPart],
         notes: String? = nil,
-        meta: ReminderMeta = .empty
+        meta: ReminderMeta = .empty,
+        extraColumns: [String] = []
     ) {
         self.id = id
         self.dueRaw = dueRaw
@@ -678,6 +681,7 @@ struct Reminder: Identifiable, Equatable {
         self.details = details
         self.notes = notes ?? ReminderLine.notesText(from: details)
         self.meta = meta
+        self.extraColumns = extraColumns
     }
 
     var repeatRule: RepeatRule? {
@@ -697,12 +701,10 @@ struct Reminder: Identifiable, Equatable {
     }
 
     func isDue(at now: Date, nowRaw: String) -> Bool {
-        if let dueDate {
-            // Due timestamps carry minute precision (seconds == 0), so
-            // dueDate <= now is true iff the due minute is at or before now.
-            return dueDate <= now
-        }
-        return dueRaw <= nowRaw
+        guard let dueDate else { return false }
+        // Due timestamps carry minute precision (seconds == 0), so
+        // dueDate <= now is true iff the due minute is at or before now.
+        return dueDate <= now
     }
 
     // Group consecutive text paragraphs so they render in a single stack with
@@ -799,23 +801,40 @@ enum ReminderLine {
         }.joined(separator: "\n")
     }
 
-    static func make(id: String, dueRaw: String, title: String, notes: String, meta: ReminderMeta) -> String {
+    static func make(
+        id: String,
+        dueRaw: String,
+        title: String,
+        notes: String,
+        meta: ReminderMeta,
+        extraColumns: [String] = []
+    ) -> String {
         let cleanID = sanitizeField(id)
         let cleanDue = sanitizeField(dueRaw)
         let dueStr = cleanDue.isEmpty ? undatedDue : cleanDue
         let cleanTitle = sanitizeField(title)
         let detailsStr = detailsField(fromNotes: notes)
+        var activeMeta = meta
+        activeMeta.completedAt = nil
         return ReminderTSVLine(
             id: cleanID,
             due: dueStr,
             title: cleanTitle,
             notesField: detailsStr,
-            meta: meta
+            meta: activeMeta,
+            extraColumns: extraColumns
         ).text
     }
 
-    static func make(id: String, due: Date?, title: String, notes: String, meta: ReminderMeta) -> String {
-        make(id: id, dueRaw: dueField(for: due), title: title, notes: notes, meta: meta)
+    static func make(
+        id: String,
+        due: Date?,
+        title: String,
+        notes: String,
+        meta: ReminderMeta,
+        extraColumns: [String] = []
+    ) -> String {
+        make(id: id, dueRaw: dueField(for: due), title: title, notes: notes, meta: meta, extraColumns: extraColumns)
     }
 }
 
@@ -1404,12 +1423,14 @@ final class ReminderStore {
                 title: tsv.title,
                 details: parts,
                 notes: tsv.notes,
-                meta: tsv.meta
+                meta: tsv.meta,
+                extraColumns: tsv.extraColumns
             ))
         }
         return sortReminders(result)
     }
 
+    // Legacy: not part of the shared format
     static func parseDetails(_ raw: String) -> [DetailPart] {
         guard !raw.isEmpty else { return [] }
         return raw.components(separatedBy: " ;; ").compactMap { chunk in
@@ -1426,12 +1447,7 @@ final class ReminderStore {
     }
 
     static func splitLines(_ text: String) -> [String] {
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
-            line.hasSuffix("\r") ? String(line.dropLast()) : String(line)
-        }
-        // Drop the trailing empty element produced by a final newline.
-        if lines.last == "" { lines.removeLast() }
-        return lines
+        ReminderTSVLine.splitLines(text)
     }
 
     static func firstField(of line: String) -> String {
@@ -1610,11 +1626,11 @@ enum Format {
     private static let isoDayFormatter = formatter("yyyy-MM-dd")
 
     static func parseDue(_ raw: String) -> Date? {
-        dueParser.date(from: raw)
+        ReminderTSVLine.parseDue(raw)
     }
 
     static func rawMinute(_ date: Date) -> String {
-        dueParser.string(from: date)
+        ReminderTSVLine.formatDue(date)
     }
 
     static func clock(_ date: Date) -> String {
@@ -1966,6 +1982,8 @@ struct ComposerDraft: Equatable {
     var referenceNow: Date
     var repeatRule: RepeatRule?
     var subtasks: [Subtask]
+    var preservedUnknownMeta: [String: MetaJSONValue] = [:]
+    var preservedExtraColumns: [String] = []
 
     var meta: ReminderMeta {
         let effectiveRepeat = (selectedDate != nil) ? repeatRule : nil
@@ -1974,7 +1992,11 @@ struct ComposerDraft: Equatable {
             guard !cleanTitle.isEmpty else { return nil }
             return Subtask(id: subtask.id, title: cleanTitle, done: subtask.done)
         }
-        return ReminderMeta(repeatRule: effectiveRepeat, subtasks: cleanedSubtasks)
+        return ReminderMeta(
+            repeatRule: effectiveRepeat,
+            subtasks: cleanedSubtasks,
+            unknownFields: preservedUnknownMeta
+        )
     }
 
     var isEditing: Bool {
@@ -1991,7 +2013,8 @@ struct ComposerDraft: Equatable {
             dueRaw: resolvedDueRaw,
             title: ReminderLine.sanitizeField(title),
             notes: notes,
-            meta: meta
+            meta: meta,
+            extraColumns: preservedExtraColumns
         )
     }
 
@@ -2081,7 +2104,9 @@ struct ComposerDraft: Equatable {
             customDate: customDate,
             referenceNow: now,
             repeatRule: reminder.repeatRule,
-            subtasks: reminder.subtasks
+            subtasks: reminder.subtasks,
+            preservedUnknownMeta: reminder.meta.unknownFields,
+            preservedExtraColumns: reminder.extraColumns
         )
     }
 }
@@ -2137,6 +2162,13 @@ final class RemindersModel: ObservableObject {
             #endif
         }
     }
+    @Published var weekendDays: [Int] {
+        didSet {
+            #if !SNAPSHOT
+                defaults.set(weekendDays, forKey: MacSettingsKeys.weekendDays)
+            #endif
+        }
+    }
     @Published var markdownFormatRequest: MarkdownFormatRequest? = nil
     var isNotesFieldFocused: Bool = false
     var remindersDisplayPath: String = ""
@@ -2178,6 +2210,7 @@ final class RemindersModel: ObservableObject {
             self.alertSound = MacAlertSounds.defaultSoundName
             self.soundInFocus = false
             self.keepCompleted = false
+            self.weekendDays = WeekendDays.systemDefault()
         #else
             let rawAppearance = defaults.string(forKey: MacSettingsKeys.appearance) ?? ""
             self.appearance = AppAppearance(rawValue: rawAppearance) ?? .system
@@ -2185,6 +2218,7 @@ final class RemindersModel: ObservableObject {
             self.alertSound = (savedSound?.isEmpty == false) ? savedSound! : MacAlertSounds.defaultSoundName
             self.soundInFocus = defaults.bool(forKey: MacSettingsKeys.soundInFocus)
             self.keepCompleted = defaults.bool(forKey: MacSettingsKeys.keepCompleted)
+            self.weekendDays = WeekendDays.loadOrInitialize(from: defaults, key: MacSettingsKeys.weekendDays)
         #endif
     }
 
@@ -3083,18 +3117,23 @@ private struct ReminderCardView: View {
     }
 
     @ViewBuilder
-    private var metadataChips: some View {
+    private func metadataChips(allowTruncate: Bool) -> some View {
         if let rule = reminder.repeatRule {
+            let skips = rule.skipsCaption()
+            let repeatText = skips.map { "\(rule.shortLabel) · \($0)" } ?? rule.shortLabel
+            let a11yText = skips.map { "Repeats \(rule.shortLabel), \($0)" } ?? "Repeats \(rule.shortLabel)"
+
             HStack(spacing: 2.5) {
                 Image(systemName: "repeat")
-                Text(rule.shortLabel)
+                Text(repeatText)
+                    .lineLimit(1)
             }
             .font(.system(size: 10.5))
             .foregroundStyle(.secondary)
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: !allowTruncate, vertical: false)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Repeats \(rule.shortLabel)")
+            .accessibilityLabel(a11yText)
         }
 
         if hasSubtasks {
@@ -3127,12 +3166,12 @@ private struct ReminderCardView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 7) {
                     scheduleTextLabel
-                    metadataChips
+                    metadataChips(allowTruncate: false)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     scheduleTextLabel
                     HStack(spacing: 7) {
-                        metadataChips
+                        metadataChips(allowTruncate: true)
                     }
                 }
             }
@@ -3559,6 +3598,7 @@ private struct SettingsActionPillButton: View {
 
 private struct SettingsPanelView: View {
     @Binding var appearance: AppAppearance
+    @Binding var weekendDays: [Int]
     @Binding var alertSound: String
     @Binding var soundInFocus: Bool
     @Binding var keepCompleted: Bool
@@ -3732,6 +3772,55 @@ private struct SettingsPanelView: View {
                             )
                             .padding(6)
                         }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        let orderedDays = WeekendDays.orderedWeekdays()
+                        let selectedSet = Set(weekendDays)
+                        let atMaximum = selectedSet.count >= 6
+
+                        sectionLabel("WEEKEND")
+                        cardContainer {
+                            HStack(spacing: 4) {
+                                ForEach(orderedDays, id: \.self) { isoDay in
+                                    let isSelected = selectedSet.contains(isoDay)
+                                    let isDisabled = atMaximum && !isSelected
+                                    let symbol = WeekendDays.shortSymbol(for: isoDay)
+
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.14)) {
+                                            weekendDays = WeekendDays.toggling(isoDay, in: weekendDays)
+                                        }
+                                    } label: {
+                                        Text(symbol)
+                                            .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                            .foregroundStyle(isSelected ? Color.wrOnAccent : Color.primary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 5)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .fill(isSelected ? Color.wrAccent : Color.primary.opacity(0.06))
+                                            )
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .opacity(isDisabled ? 0.35 : 1.0)
+                                    .disabled(isDisabled)
+                                    .pointingHandCursor(!isDisabled)
+                                    .accessibilityLabel(symbol)
+                                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                }
+                            }
+                            .padding(6)
+                        }
+
+                        Text("Weekdays repeats skip these days. Each reminder keeps the weekend it was created with.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -4763,6 +4852,7 @@ private struct ReminderComposerView: View {
     @Binding var draft: ComposerDraft
     @Binding var isPreview: Bool
     @Binding var pendingFormatRequest: MarkdownFormatRequest?
+    let weekendDays: [Int]
     let maxPanelHeight: CGFloat
     var useOpaqueButtonFallback: Bool = false
     let onNotesFocusChange: (Bool) -> Void
@@ -4827,11 +4917,18 @@ private struct ReminderComposerView: View {
         )
     }
 
+    private static func matchesPreset(_ preset: RepeatPreset, rule: RepeatRule) -> Bool {
+        if preset.rule.unit == .weekday {
+            return rule.unit == .weekday
+        }
+        return preset.rule == rule
+    }
+
     private var repeatMenuLabel: String {
         guard isDateSelected, let rule = draft.repeatRule else {
             return "Never"
         }
-        if !isCustomRepeat, let preset = Self.repeatPresets.first(where: { $0.rule == rule }) {
+        if !isCustomRepeat, let preset = Self.repeatPresets.first(where: { Self.matchesPreset($0, rule: rule) }) {
             return preset.title
         }
         return rule.shortLabel
@@ -4839,7 +4936,7 @@ private struct ReminderComposerView: View {
 
     private func syncRepeatStateFromDraft() {
         if let rule = draft.repeatRule {
-            let matchesPreset = Self.repeatPresets.contains(where: { $0.rule == rule })
+            let matchesPreset = Self.repeatPresets.contains(where: { Self.matchesPreset($0, rule: rule) })
             isCustomRepeat = !matchesPreset
             customEvery = min(99, max(1, rule.every))
             customUnit = CustomRepeatUnit(ruleUnit: rule.unit)
@@ -4851,9 +4948,15 @@ private struct ReminderComposerView: View {
     }
 
     private func selectRepeatPreset(_ rule: RepeatRule?) {
+        let resolved: RepeatRule?
+        if let rule, rule.unit == .weekday {
+            resolved = RepeatRule(unit: .weekday, every: 1, weekend: weekendDays)
+        } else {
+            resolved = rule
+        }
         withAnimation(.easeInOut(duration: 0.16)) {
             isCustomRepeat = false
-            draft.repeatRule = rule
+            draft.repeatRule = resolved
         }
     }
 
@@ -5284,7 +5387,7 @@ private struct ReminderComposerView: View {
                         Button {
                             selectRepeatPreset(preset.rule)
                         } label: {
-                            if !isCustomRepeat && draft.repeatRule == preset.rule {
+                            if !isCustomRepeat, let current = draft.repeatRule, Self.matchesPreset(preset, rule: current) {
                                 Label(preset.title, systemImage: "checkmark")
                             } else {
                                 Text(preset.title)
@@ -5350,6 +5453,10 @@ private struct ReminderComposerView: View {
                     )
                 }
                 .transition(.opacity)
+            } else if let skips = draft.repeatRule?.skipsCaption() {
+                Text(skips)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -5760,6 +5867,7 @@ private struct PanelRootView: View {
             case .settings:
                 SettingsPanelView(
                     appearance: $model.appearance,
+                    weekendDays: $model.weekendDays,
                     alertSound: $model.alertSound,
                     soundInFocus: $model.soundInFocus,
                     keepCompleted: $model.keepCompleted,
@@ -5824,6 +5932,7 @@ private struct PanelRootView: View {
                     draft: draftBinding,
                     isPreview: $model.composerNotesPreview,
                     pendingFormatRequest: $model.markdownFormatRequest,
+                    weekendDays: model.weekendDays,
                     maxPanelHeight: model.maxPanelHeight,
                     useOpaqueButtonFallback: !reportsDesiredHeight,
                     onNotesFocusChange: { focused in
@@ -6931,6 +7040,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
            let currentDue = existing.dueDate {
             let nextDue = rule.nextDue(after: currentDue, now: now)
             let resetSubtasks = existing.subtasks.map { Subtask(id: $0.id, title: $0.title, done: false) }
+            var nextMeta = existing.meta
+            nextMeta.repeatRule = rule
+            nextMeta.subtasks = resetSubtasks
+            nextMeta.completedAt = nil
             let optimistic = Reminder(
                 id: existing.id,
                 dueRaw: Format.rawMinute(nextDue),
@@ -6938,7 +7051,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 title: existing.title,
                 details: existing.details,
                 notes: existing.notes,
-                meta: ReminderMeta(repeatRule: rule, subtasks: resetSubtasks)
+                meta: nextMeta,
+                extraColumns: existing.extraColumns
             )
             withAnimation(.easeInOut(duration: 0.22)) {
                 var updated = model.reminders
@@ -7024,7 +7138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 let existing = model.reminders[rIndex]
                 var updatedSubtasks = existing.subtasks
                 updatedSubtasks[sIndex].done = done
-                let updatedMeta = ReminderMeta(repeatRule: existing.repeatRule, subtasks: updatedSubtasks)
+                var updatedMeta = existing.meta
+                updatedMeta.subtasks = updatedSubtasks
                 model.reminders[rIndex] = Reminder(
                     id: existing.id,
                     dueRaw: existing.dueRaw,
@@ -7032,7 +7147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     title: existing.title,
                     details: existing.details,
                     notes: existing.notes,
-                    meta: updatedMeta
+                    meta: updatedMeta,
+                    extraColumns: existing.extraColumns
                 )
             }
         }
@@ -9668,6 +9784,81 @@ private func testSyncFolderSwitchRules() throws {
     }
 }
 
+private func testMacSplitLinesAndMakeStripsCompletedAt() throws {
+    // 1. ReminderStore.splitLines strips one leading BOM and splits on CRLF, CR, and LF
+    let mixed = "\u{FEFF}a\t2026-12-23 09:00\tFirst\r\nb\t2026-12-24 09:00\tSecond\rc\t2026-12-25 09:00\tThird\n"
+    try stExpectEqual(
+        ReminderStore.splitLines(mixed),
+        [
+            "a\t2026-12-23 09:00\tFirst",
+            "b\t2026-12-24 09:00\tSecond",
+            "c\t2026-12-25 09:00\tThird",
+        ],
+        "splitLines BOM + CRLF + CR + LF"
+    )
+    let parsed = ReminderStore.parseReminders(from: mixed)
+    try stExpectEqual(parsed.map(\.id), ["a", "b", "c"], "parseReminders handles BOM + CRLF + CR")
+    try stExpectEqual(
+        ReminderStore.parseNotified(from: "\u{FEFF}a\t2026-12-23 09:00\rb\r\n"),
+        Set(["a\t2026-12-23 09:00", "b"]),
+        "parseNotified handles BOM + CR + CRLF"
+    )
+
+    // 2. Mac ReminderLine.make strips completedAt (matching iPhone)
+    let onlyCompleted = ReminderMeta(completedAt: "2026-12-28 14:05")
+    try stExpectEqual(
+        ReminderLine.make(id: "t1", dueRaw: "2026-12-28 10:00", title: "Task", notes: "", meta: onlyCompleted),
+        "t1\t2026-12-28 10:00\tTask",
+        "make strips completedAt-only meta"
+    )
+    let withSubtasksAndUnknown = ReminderMeta(
+        repeatRule: RepeatRule(unit: .weekday, every: 1, weekend: [5]),
+        subtasks: [Subtask(id: "s1a2b3", title: "Step", done: false)],
+        completedAt: "2026-12-28 14:05",
+        unknownFields: ["futureKey": .int(7)]
+    )
+    try stExpectEqual(
+        ReminderLine.make(
+            id: "t2",
+            dueRaw: "2026-12-28 10:00",
+            title: "Task 2",
+            notes: "",
+            meta: withSubtasksAndUnknown,
+            extraColumns: ["col6"]
+        ),
+        "t2\t2026-12-28 10:00\tTask 2\t\t{\"futureKey\":7,\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]},\"subtasks\":[{\"done\":false,\"id\":\"s1a2b3\",\"title\":\"Step\"}]}\tcol6",
+        "make strips completedAt while preserving repeat weekend, subtasks, unknown meta, and 6th col"
+    )
+
+    // 3. Strict Format.parseDue and empty due / free-text isDue == false
+    try stExpect(Format.parseDue("2026-02-30 10:00") == nil, "Mac parseDue rejects Feb 30 rollover")
+    try stExpect(Format.parseDue("2026-1-5 9:00") == nil, "Mac parseDue rejects unpadded digits")
+    try stExpect(Format.parseDue("2026-12-23 24:00") == nil, "Mac parseDue rejects 24:00")
+    try stExpect(Format.parseDue("2026-12-23 23:60") == nil, "Mac parseDue rejects 23:60")
+    let emptyDueReminders = ReminderStore.parseReminders(from: "e1\t\tEmpty due\nf1\t2026-02-30 10:00\tRollover\n")
+    try stExpectEqual(emptyDueReminders.count, 2)
+    guard let now = Format.parseDue("2026-12-25 12:00") else {
+        throw SelfTestFailure(message: "failed to parse test date")
+    }
+    let nowRaw = Format.rawMinute(now)
+    for r in emptyDueReminders {
+        try stExpect(!r.isDue(at: now, nowRaw: nowRaw), "empty/invalid due is never due on Mac")
+    }
+    try stExpectEqual(emptyDueReminders.first(where: { $0.id == "e1" })?.dueRaw, "someday")
+
+    // 4. ComposerDraft.edit preserves unknown top-level meta, 6th column, and custom weekday weekend
+    let futureLine = "fut-1\t2026-12-29 09:00\tFuture\tNote\t{\"futureFlag\":true,\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]}}\tcol6\n"
+    let loadedFuture = ReminderStore.parseReminders(from: futureLine)
+    try stExpectEqual(loadedFuture.count, 1)
+    var editDraft = ComposerDraft.edit(loadedFuture[0], now: now)
+    editDraft.title = "Future edited"
+    try stExpectEqual(
+        editDraft.makeLine(id: "fut-1"),
+        "fut-1\t2026-12-29 09:00\tFuture edited\tNote\t{\"futureFlag\":true,\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]}}\tcol6",
+        "Mac ComposerDraft.edit preserves unknown meta, weekend, and extra columns"
+    )
+}
+
 private func runSelfTests() {
     let tests: [(String, () throws -> Void)] = [
         ("sanitizeAndMakeParseRoundTrip", testSanitizeAndMakeParseRoundTrip),
@@ -9687,6 +9878,7 @@ private func runSelfTests() {
         ("completedFormatting", testCompletedFormatting),
         ("syncFolderResolutionPriority", testSyncFolderResolutionPriority),
         ("syncFolderSwitchRules", testSyncFolderSwitchRules),
+        ("macSplitLinesAndMakeStripsCompletedAt", testMacSplitLinesAndMakeStripsCompletedAt),
     ]
 
     var failures = 0

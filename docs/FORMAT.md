@@ -2,45 +2,47 @@
 
 This document specifies the on-disk file formats, data codecs, repeat math, completion/merge semantics, and markdown block grammar used by Work Reminders. It is the language-neutral contract shared by all implementations (Swift on macOS/iOS, Kotlin on Android, Blood on Windows). All implementations **must** read and write byte-identical files and pass the golden fixtures in [`spec/fixtures/`](../spec/fixtures/README.md).
 
-This spec describes **current Swift behaviour** as of format v2. Ambiguities or quirks found in the current Swift code are explicitly recorded in [§13 Open questions](#13-open-questions) rather than silently changed.
+### Changelog
+- **v2 (2026-12-29):** Resolved all open format questions (backward-compatible v2): normative UTF-8 BOM stripping and `\r\n`/`\r`/`\n` line splitting; strict Gregorian `yyyy-MM-dd HH:mm` due parsing (invalid/unpadded strings become never-due free text); empty due normalized to `"someday"`; optional `"weekend"` ISO weekday array on `unit:"weekday"` repeat rules (Gregorian calendar, locale-independent); normative DST gap/fold resolution; round-trip preservation of unknown top-level `meta` keys and 6th+ TSV columns; Mac `ReminderLine.make` strips `completedAt`; `MDParser` declared sole canonical parser with explicit HTTP(S) image URL validation and normative edge cases; `notified` declared Mac-only in the shared folder.
+- **v2 (initial):** Added markdown notes (`NotesCodec`), 5th-column JSON `meta` (`repeat`, `subtasks`, `completedAt`), `completed.tsv`, and `MDParser` block grammar.
 
 ---
 
 ## 1. Files & Container Rules
 
-*Swift references:* `ReminderFileStore` (`ios/WorkReminders/ReminderFileStore.swift`), `ReminderParser.splitLines` (`ios/WorkReminders/ReminderCore.swift`), `CompletedLog.splitLines` (`ios/WorkReminders/Shared/CompletedLog.swift`), `ReminderStore` (`WorkReminders.swift`).
+*Swift references:* `ReminderFileStore` (`ios/WorkReminders/ReminderFileStore.swift`), `ReminderTSVLine.splitLines` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderParser.splitLines` (`ios/WorkReminders/ReminderCore.swift`), `CompletedLog.splitLines` (`ios/WorkReminders/Shared/CompletedLog.swift`), `ReminderStore` (`WorkReminders.swift`).
 
 ### 1.1 Filenames
-All files live directly inside the user's configured sync/data folder:
+All shared files live directly inside the user's configured sync/data folder:
 
 | File | Purpose | Used by |
 |---|---|---|
 | `reminders.tsv` | Active reminders (TSV v2) | Mac, iOS, Android, Windows |
 | `completed.tsv` | Append-only log of completed reminders (TSV v2 with `completedAt`) | Mac, iOS, Android, Windows |
-| `notified` | Deduplication ledger of reminders that already fired a local alert | Mac (desktop; iOS schedules OS notifications/alarms directly) |
+| `notified` | Mac-only deduplication ledger of reminders that already fired a local alert | **Mac only** (see [§10](#10-notified-file-mac-only)) |
 
 ### 1.2 Encoding & BOM
-- **Written:** UTF-8, **no BOM** (`Data(text.utf8)`).
-- **Read:** UTF-8 (`String(contentsOf:encoding:.utf8)`). Current Swift code does **not** strip a leading UTF-8 BOM (`U+FEFF`); see [§13.1](#13-open-questions). If a file contains invalid UTF-8 bytes, reads fail and writes are aborted so the original bytes are never overwritten.
+- **Written:** UTF-8, **never** with a BOM (`Data(text.utf8)`).
+- **Read:** UTF-8. Every reader **must** strip at most one leading UTF-8 BOM (`U+FEFF`, bytes `EF BB BF`) from `reminders.tsv`, `completed.tsv`, and `notified` before splitting lines. If a file begins with two consecutive `U+FEFF` scalars, only the first is stripped. If a file contains invalid UTF-8 bytes, reads fail and writes are aborted so the original bytes are never overwritten.
 
 ### 1.3 Line Endings & Trailing Newline
 - **Written:** Always Unix LF (`\n`, `0x0A`).
   - When a file contains one or more lines: `lines.joined(separator: "\n") + "\n"` (single trailing LF).
   - When a file contains zero lines (e.g. after removing the last reminder or clearing completed): empty string `""` (0 bytes, no trailing newline).
-- **Read (`ReminderParser.splitLines`, `CompletedLog.splitLines`):**
-  1. Split on LF (`\n`) and CRLF (`\r\n`), keeping empty subsequences.
-  2. If any resulting segment ends with a trailing CR (`\r`), strip that single trailing `\r`.
-  3. If the final element is `""` (produced by a trailing newline), drop that single final `""`.
-  - Empty input `""` yields `[]`.
-  - Input `"\n"` yields `[""]` (one blank line).
-  - Input without a trailing newline (`"a\nb"`) yields `["a", "b"]`.
-  - Standalone CR (`\r` not followed by `\n`) is **not** a line separator in `splitLines` (only a trailing `\r` at the end of a segment is stripped).
-  - *Note:* `WorkReminders.swift` (`ReminderStore.splitLines`) has a CRLF discrepancy; see [§13.2](#13-open-questions).
+- **Read (`ReminderTSVLine.splitLines`):**
+  1. Strip at most one leading `U+FEFF` scalar.
+  2. If empty after BOM stripping, return `[]`.
+  3. Split on CRLF (`\r\n`), standalone CR (`\r`), and LF (`\n`). A `\r\n` sequence is a single line break (never two).
+  4. A single final line terminator (`\r\n`, `\r`, or `\n`) ends the last line and does **not** produce an extra trailing `""` element.
+  - Empty input `""` or BOM-only `"\u{FEFF}"` yields `[]`.
+  - Input `"\n"`, `"\r\n"`, or `"\r"` yields `[""]` (one blank line).
+  - Input without a trailing newline (`"a\nb"`, `"a\r\nb"`, `"a\rb"`) yields `["a", "b"]`.
+  - Input with a blank line at the end (`"a\nb\n\n"`) yields `["a", "b", ""]`.
 
 ### 1.4 Blank Lines, Comments & Unknown/Garbage Lines
 - **Comments:** There is **no** comment syntax. Lines beginning with `#` are parsed like any other line (if they contain 3+ tab-separated fields with non-empty field 0 and field 2, they parse as a reminder; otherwise they fail parsing and are ignored on read).
 - **On parse (`ReminderParser.parseReminders`, `CompletedLog.entries`):** Blank lines and malformed lines (fewer than 3 tab-separated fields, empty `id`, or empty `title`) are silently skipped.
-- **On targeted edits (`removeReminder`, `reinsert`, `appendReminder`, `replaceReminder`, `mutateReminderLine`, `CompletedLog.appending`, `CompletedLog.removing`):** Untouched lines — including blank lines, malformed lines, or lines with extra columns — are preserved **verbatim** in their original line order (with line endings normalized to LF).
+- **On targeted edits (`removeReminder`, `reinsert`, `appendReminder`, `replaceReminder`, `mutateReminderLine`, `CompletedLog.appending`, `CompletedLog.removing`):** Untouched lines — including blank lines, malformed lines, or lines with extra columns — are preserved **verbatim** in their original line order (with line endings normalized to LF and any leading BOM stripped).
 - **On merge:**
   - `mergeReminderTexts(folder:device:)` preserves all lines from `folder` verbatim (including blank/malformed lines) and skips invalid lines from `device`.
   - `CompletedLog.merging(folder:device:)` drops empty lines (`line.isEmpty`) from both sides, while keeping non-empty lines deduplicated by exact line equality.
@@ -57,50 +59,55 @@ All files live directly inside the user's configured sync/data folder:
 
 ## 2. Line Format v2
 
-*Swift references:* `ReminderTSVLine` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderLine` & `ReminderParser` (`ios/WorkReminders/ReminderCore.swift`).
+*Swift references:* `ReminderTSVLine` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderLine` & `ReminderParser` (`ios/WorkReminders/ReminderCore.swift`), `ReminderLine` (`WorkReminders.swift`).
 
 ### 2.1 Column Layout
 Fields are separated by a single ASCII horizontal tab (`\t`, `0x09`):
 
 ```
-id \t due \t title [\t notes [\t meta]]
+id \t due \t title [\t notes [\t meta [\t extra1 [\t extra2 ...]]]]
 ```
 
 | Index | Name | Required on parse | Description |
 |---|---|---|---|
 | 0 | `id` | Yes (non-empty) | Stable reminder identifier |
-| 1 | `due` | Yes (may be empty on parse; see §13.4) | `"yyyy-MM-dd HH:mm"`, `"someday"`, or free text |
+| 1 | `due` | Yes (empty normalized to `"someday"`) | Strict `"yyyy-MM-dd HH:mm"`, `"someday"`, or free text |
 | 2 | `title` | Yes (non-empty) | Single-line reminder title |
 | 3 | `notesField` | Optional (default `""`) | Single-line encoded markdown notes (`NotesCodec`) |
 | 4 | `meta` | Optional (default empty) | Compact JSON metadata (`ReminderMeta`) |
-| 5+ | *(extra)* | Ignored on parse | Ignored by `ReminderTSVLine(line:)`, omitted if line is re-encoded |
+| 5+ | `extraColumns` | Optional (default `[]`) | Preserved verbatim after column 5 on rewrite |
 
 ### 2.2 Parsing (`ReminderTSVLine.init?(line:)`)
 1. Split `line` by `"\t"` keeping empty subsequences.
 2. Reject (return `nil`) unless `fields.count >= 3 && !fields[0].isEmpty && !fields[2].isEmpty`.
-3. `id = fields[0]`, `due = fields[1]`, `title = fields[2]`.
-4. `notesField = fields.count >= 4 ? fields[3] : ""`.
-5. `meta = fields.count >= 5 ? ReminderMeta.decode(fields[4]) : .empty`.
-6. Decoded `notes` is `NotesCodec.notes(fromField: notesField)`.
+3. `id = fields[0]`.
+4. `due = fields[1].isEmpty ? "someday" : fields[1]` (an empty due field is read as `"someday"` and rewritten as `"someday"` whenever the line is re-encoded).
+5. `title = fields[2]`.
+6. `notesField = fields.count >= 4 ? fields[3] : ""`.
+7. `meta = fields.count >= 5 ? ReminderMeta.decode(fields[4]) : .empty`.
+8. `extraColumns = fields.count >= 6 ? Array(fields[5...]) : []`.
+9. Decoded `notes` is `NotesCodec.notes(fromField: notesField)`.
 
 ### 2.3 Encoding (`ReminderTSVLine.text`)
 Let `metaField = meta.encodedField`:
-- If `metaField` is empty and `notesField` is empty → `id\tdue\ttitle` (**3 fields**, no trailing tabs).
-- If `metaField` is empty and `notesField` is non-empty → `id\tdue\ttitle\tnotesField` (**4 fields**).
-- If `metaField` is non-empty → `id\tdue\ttitle\tnotesField\tmetaField` (**5 fields**; when `notesField` is empty this produces two adjacent tabs `\t\t` between `title` and `metaField`).
+- If `extraColumns` is **non-empty** → `id\tdue\ttitle\tnotesField\tmetaField\t<extraColumns joined by "\t">` (columns 4 and 5 are always emitted, even if empty, so extra columns stay at their exact column indices).
+- Otherwise (`extraColumns` is empty):
+  - If `metaField` is empty and `notesField` is empty → `id\tdue\ttitle` (**3 fields**, no trailing tabs).
+  - If `metaField` is empty and `notesField` is non-empty → `id\tdue\ttitle\tnotesField` (**4 fields**).
+  - If `metaField` is non-empty → `id\tdue\ttitle\tnotesField\tmetaField` (**5 fields**; when `notesField` is empty this produces two adjacent tabs `\t\t` between `title` and `metaField`).
 
 ### 2.4 Field Sanitization & Construction (`ReminderLine.make`, `ReminderLine.sanitizeField`)
 `ReminderLine.sanitizeField(_ s: String)`:
 - Splits `s` on Unicode whitespace and newline characters (`CharacterSet.whitespacesAndNewlines`), drops empty components, and joins the remaining pieces with a single ASCII space (`" "`).
 - This removes leading/trailing whitespace and collapses internal tabs, newlines (`\n`, `\r\n`, `\r`), and repeated spaces into single spaces, guaranteeing that `id`, `due`, and `title` never contain raw tabs or newlines.
 
-`ReminderLine.make(id:dueRaw:title:notes:meta:)`:
+`ReminderLine.make(id:dueRaw:title:notes:meta:extraColumns:)`:
 1. `cleanID = sanitizeField(id)`
 2. `cleanDue = sanitizeField(dueRaw)`; if empty, replaced with `"someday"` (`ReminderLine.undatedDue`).
 3. `cleanTitle = sanitizeField(title)`
 4. `detailsStr = NotesCodec.field(fromNotes: notes)`
-5. Strips `completedAt` (`activeMeta.completedAt = nil`) so `completedAt` never leaks into active `reminders.tsv` lines (see [§13.9](#13-open-questions) regarding Mac `WorkReminders.swift`).
-6. Encodes via `ReminderTSVLine(id: cleanID, due: dueStr, title: cleanTitle, notesField: detailsStr, meta: activeMeta).text`.
+5. Strips `completedAt` (`activeMeta.completedAt = nil`) on **every** platform (iOS, macOS, Android, Windows) so `completedAt` never leaks into active `reminders.tsv` lines, while preserving `repeatRule`, `subtasks`, and `unknownFields`.
+6. Encodes via `ReminderTSVLine(id: cleanID, due: dueStr, title: cleanTitle, notesField: detailsStr, meta: activeMeta, extraColumns: extraColumns).text`.
 
 ### 2.5 ID Rules & Generation (`ReminderLine.makeID`)
 Given `title`, `existingIDs`, and a `randomSuffix` generator (default: 6 characters uniformly chosen from lowercase ASCII alphanumeric `a-z0-9`):
@@ -113,14 +120,30 @@ Given `title`, `existingIDs`, and a `randomSuffix` generator (default: 6 charact
 5. If `slug` is empty, set `slug = "reminder"`.
 6. Repeatedly generate `candidate = "\(slug)-\(randomSuffix())"` until `candidate` is not in `existingIDs`.
 
-### 2.6 `due` Syntax & Time Zone Semantics
-- **Dated form:** `yyyy-MM-dd HH:mm` (24-hour clock, zero-padded on write, Gregorian calendar, `en_US_POSIX` locale).
-  - Interpreted as **local wall-clock time** in the device's current time zone (`TimeZone.autoupdatingCurrent`), with seconds implicitly `:00`.
-  - No time zone offset or `Z` suffix is stored: a reminder set for `09:00` fires at `09:00` local time wherever the device is.
-  - Due check (`Reminder.isDue(at:nowRaw:)`): if `dueDate != nil`, `dueDate <= now`; otherwise lexicographical `dueRaw <= nowRaw` (where `nowRaw` is `now` formatted as `yyyy-MM-dd HH:mm`).
-- **Undated form:** Exact literal `"someday"`. `dueDate` is `nil`; since `"someday" > "2026-..."`, `isDue` is `false`.
-- **Free-text form:** Any other non-empty string (e.g. `"next quarter"`) is preserved on read/write with `dueDate = nil`.
-- *Note:* Foundation `DateFormatter` leniency on invalid calendar dates/unpadded digits is noted in [§13.3](#13-open-questions).
+### 2.6 `due` Syntax, Strict Parsing & Time Zone / DST Semantics
+A `due` string has three forms:
+
+1. **Dated form (strict):** Exactly 16 ASCII bytes matching `yyyy-MM-dd HH:mm`:
+   - `yyyy`: 4 ASCII digits `0`–`9`, integer value `1...9999` (`0000` is rejected).
+   - `'-'` (byte `0x2D`)
+   - `MM`: 2 zero-padded ASCII digits, integer value `1...12`.
+   - `'-'` (byte `0x2D`)
+   - `dd`: 2 zero-padded ASCII digits, integer value `1...daysInGregorianMonth(year, month)` using the proleptic Gregorian leap-year rule (`(year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)`).
+   - `' '` (ASCII space `0x20`)
+   - `HH`: 2 zero-padded ASCII digits, integer value `0...23` (`24:00` is rejected).
+   - `':'` (byte `0x3A`)
+   - `mm`: 2 zero-padded ASCII digits, integer value `0...59` (`23:60` is rejected).
+   - No leading/trailing whitespace, no seconds, no non-ASCII digits, no unpadded single digits (e.g. `"2026-1-5 9:00"`), and **no date roll-over** (e.g. `"2026-02-30 10:00"`, `"2026-02-29 10:00"`, `"2026-04-31 10:00"` are rejected).
+   - Interpreted as **local wall-clock time** in the device's current time zone (`TimeZone.autoupdatingCurrent`) on the **Gregorian** calendar, with seconds implicitly `:00`. No time zone offset or `Z` suffix is stored: a reminder set for `09:00` fires at `09:00` local time wherever the device is.
+   - **DST resolution (normative):**
+     - **Spring-forward gap (nonexistent local time):** moves forward by the duration of the gap (e.g. `2026-03-29 02:30` in `Europe/Berlin` resolves to `2026-03-29 03:30+02:00`, epoch `1774747800`; `2026-03-08 02:30` in `America/New_York` resolves to `2026-03-08 03:30-04:00`, epoch `1772955000`).
+     - **Fall-back overlap (ambiguous local time):** resolves to the **earlier** instant (the pre-transition/DST offset; e.g. `2026-10-25 02:30` in `Europe/Berlin` resolves to `2026-10-25 02:30+02:00` CEST, epoch `1792888200`; `2026-11-01 01:30` in `America/New_York` resolves to `2026-11-01 01:30-04:00` EDT, epoch `1793511000`).
+2. **Undated form:** Exact literal `"someday"` (also produced when reading an empty due field `id\t\ttitle`). `dueDate` is `nil`; **never due**.
+3. **Free-text form:** Any other non-empty string (including `"next quarter"`, `"2026-02-30 10:00"`, `"2026-1-5 9:00"`, `"0000-bad"`). Kept verbatim on read/write with `dueDate = nil`; **never due**.
+
+**Due check (`Reminder.isDue(at:nowRaw:)`):**
+- `true` **if and only if** `dueDate != nil && dueDate <= now`.
+- Always `false` for `"someday"`, empty due fields, and all free-text strings.
 
 ### 2.7 Legacy v1 Lines
 Format v1 lines had 3 or 4 columns (`id\tdue\ttitle[\tdetails]`) with no 5th metadata column, where `details` stored text paragraphs and backtick-wrapped shell commands (`` `cmd` ``) joined by `" ;; "`.
@@ -129,7 +152,7 @@ Mapping to v2:
 - Every v1 line is already a valid v2 line with `meta = .empty`.
 - `NotesCodec.notes(fromField: notesField)` turns `"Intro ;; `open ~/report` ;; More"` into `"Intro\n`open ~/report`\nMore"`.
 - `MDParser.parse(notes)` recognizes each standalone `` `...` `` line as a `.command` block (see [§11.2.7](#1127-legacy-command-line)), and `MDParser.codeCommands` extracts it identically to v1.
-- For legacy UI/inspection compatibility, `ReminderParser.parseDetails(_ raw:)` splits `notesField` by `" ;; "`, drops empty chunks, and maps chunks with `count >= 2 && hasPrefix("`") && hasSuffix("`")` to `.code(inner)` and all others to `.text(chunk)` (see [§13.10](#13-open-questions) for minor differences vs `MDParser`).
+- `MDParser` is the **only** canonical parser for notes. The legacy Swift helper `parseDetails` is retained internally only for old Swift tests and is **not** part of the shared format; other implementations must not implement it.
 
 ---
 
@@ -162,47 +185,53 @@ Separator constant: `" ;; "` (ASCII space, semicolon, semicolon, space).
 - **Whitespace-only lines:** `"a\n   \nb"` becomes `"a\n\nb"` after trailing-whitespace stripping, so it encodes to `"a ;;  ;; b"`.
 - **Leading/trailing separators on decode:** `" ;; a"` decodes to `"\na"`, `"a ;; "` decodes to `"a\n"`, and `" ;; "` decodes to `"\n"`. Re-encoding those drops the leading/trailing blank lines (`"a"`, `"a"`, `""`).
 - **Multiple empty chunks on decode:** `"a ;;  ;;  ;; b"` decodes to `"a\n\n\nb"` (all empty chunks preserved on decode; collapsed to `"a ;;  ;; b"` on re-encode).
-- **Literal `" ;; "` inside user notes:** Not escaped. Encoding `"Wait ;; what"` produces `"Wait ;; what"`, which decodes as `"Wait\nwhat"` (two lines); see [§13.7](#13-open-questions).
+- **Literal `" ;; "` inside user notes:** Not escaped (known limitation; see [§13](#13-known-limitations)).
 
 ---
 
 ## 4. Meta JSON (`ReminderMeta`)
 
-*Swift references:* `ReminderMeta`, `WireMetaEncode`, `WireMetaDecode`, `LenientDecode`, `RepeatRule`, `Subtask` (`ios/WorkReminders/Shared/ReminderMeta.swift`).
+*Swift references:* `ReminderMeta`, `MetaJSONValue`, `WireMetaEncode`, `WireMetaDecode`, `LenientDecode`, `RepeatRule`, `Subtask` (`ios/WorkReminders/Shared/ReminderMeta.swift`).
 
 ### 4.1 Schema & Keys
-A `ReminderMeta` JSON object has at most three optional keys:
+A `ReminderMeta` JSON object has three known optional keys plus any preserved unknown top-level keys:
 
 | Key | JSON type | Presence on encode | Description |
 |---|---|---|---|
 | `"completedAt"` | `string` | Omitted when `nil` or `""` | Completion wall-clock timestamp `"yyyy-MM-dd HH:mm"` (only used in `completed.tsv`) |
-| `"repeat"` | `object` | Omitted when `nil` | `{"every":<int >= 1>,"unit":"<unit>"}` |
+| `"repeat"` | `object` | Omitted when `nil` | `{"every":<int >= 1>,"unit":"<unit>"[,"weekend":[...]]}` |
 | `"subtasks"` | `array` | Omitted when empty `[]` | Array of `{"done":<bool>,"id":"<string>","title":"<string>"}` |
+| *(unknown top-level keys)* | any JSON value | Preserved & re-emitted | Forward-compatibility keys from newer app versions |
 
 ### 4.2 Omitted-When-Empty Rules
-- **`encodedField`:** Returns `""` (empty string, NOT `"{}"`) when `repeatRule == nil && subtasks.isEmpty && (completedAt == nil || completedAt == "")`.
-- **`isEmpty` property:** Returns `repeatRule == nil && subtasks.isEmpty`. Intentionally ignores `completedAt` so active-reminder checks treat a `completedAt`-only metadata struct as having no active metadata, while `encodedField` still serializes `{"completedAt":"..."}`.
+- **`encodedField`:** Returns `""` (empty string, NOT `"{}"`) when `repeatRule == nil && subtasks.isEmpty && (completedAt == nil || completedAt == "") && unknownFields.isEmpty`.
+- **`isEmpty` property:** Returns `repeatRule == nil && subtasks.isEmpty`. Intentionally ignores `completedAt` and `unknownFields` so active-reminder UI checks test only known active metadata, while `encodedField` still serializes `completedAt` and `unknownFields`.
 
 ### 4.3 Exact Byte Format as Written
 Written using UTF-8 compact JSON equivalent to Swift `JSONEncoder` with `outputFormatting = [.sortedKeys, .withoutEscapingSlashes]`:
 - **No insignificant whitespace:** No spaces after `:` or `,`, no newlines.
-- **Sorted keys** (lexicographical / Unicode code-point ascending) at **every** object level:
-  - Top-level: `"completedAt"`, `"repeat"`, `"subtasks"`
-  - `"repeat"` object: `"every"`, `"unit"`
-  - Each subtask object: `"done"`, `"id"`, `"title"`
+- **Sorted keys** (lexicographical / Unicode code-point ascending) at **every** object level, including merged unknown top-level keys and any nested objects inside unknown values:
+  - Known top-level keys: `"completedAt"`, `"repeat"`, `"subtasks"` (interleaved alphabetically with any unknown top-level keys).
+  - `"repeat"` object: `"every"`, `"unit"`, and (only when `unit == "weekday"` and `weekend != [6, 7]`) `"weekend"`.
+  - Each subtask object: `"done"`, `"id"`, `"title"`.
 - **Forward slash `/`:** **Not** escaped (`/` is written as `/`, NOT `\/`).
 - **String escaping:**
   - `"` → `\"`, `\` → `\\`
   - Control characters: `\b` (`U+0008`), `\f` (`U+000C`), `\n` (`U+000A`), `\r` (`U+000D`), `\t` (`U+0009`), and all other `U+0000`–`U+001F` as lowercase `\u00xx` (e.g. `\u0001`).
   - Raw tabs (`0x09`) and newlines (`0x0A`, `0x0D`) are therefore always escaped (`\t`, `\n`, `\r`) and never break the TSV line.
   - Non-ASCII Unicode characters (emoji, Persian/RTL, en-dash, etc.) are emitted as raw UTF-8 bytes, **not** `\uXXXX` escapes.
-- **Numbers:** Base-10 integer literals with no decimal point or exponent (e.g. `1`, `2`).
+- **Numbers:** Base-10 integer literals with no decimal point or exponent for integers (e.g. `1`, `2`).
 - **Booleans:** `true` or `false`.
 - **`completedAt`:** Plain JSON string formatted `"yyyy-MM-dd HH:mm"`.
 
-Example with all three fields:
+Example with all three known fields:
 ```json
 {"completedAt":"2026-12-28 14:05","repeat":{"every":1,"unit":"week"},"subtasks":[{"done":false,"id":"k3j9x2","title":"Buy milk / bread"}]}
+```
+
+Example with custom weekday weekend and an unknown future key:
+```json
+{"futureFlag":true,"repeat":{"every":1,"unit":"weekday","weekend":[5]}}
 ```
 
 ### 4.4 Decoding, Malformed Input & Unknown Keys (`ReminderMeta.decode`)
@@ -210,27 +239,46 @@ Example with all three fields:
 - **Malformed JSON or non-object top-level JSON** (e.g. `"not json"`, `"{broken"`, `"[1,2,3]"`, `"null"`, `"123"`): Returns `.empty` (never throws or fails the line).
 - **Per-field lenient decoding (`WireMetaDecode` + `LenientDecode`):** Each top-level key is decoded independently; an invalid value for one key does **not** discard valid sibling keys:
   - `"completedAt"`: non-string or `""` → `nil`.
-  - `"repeat"`: non-object, missing `"unit"` or `"every"`, unknown `"unit"`, non-integer `"every"`, or `"every" < 1` → `nil`. If `"unit" == "weekday"` and `"every" >= 1`, `every` is normalized to `1`.
+  - `"repeat"`: non-object, missing `"unit"` or `"every"`, unknown `"unit"`, non-integer `"every"`, or `"every" < 1` → `nil`. If `"unit" == "weekday"` and `"every" >= 1`, `every` is normalized to `1`. See [§5.2](#52-weekday-weekend-field) for `"weekend"` validation.
   - `"subtasks"`: if not an array → `[]`. If an array, each element is decoded leniently: malformed elements (missing `"id"`, `"title"`, or `"done"`, or wrong types) are skipped; decoded elements with `id.isEmpty || title.isEmpty` are filtered out; remaining elements keep their original array order.
-- **Unknown keys:** Unknown keys at the top level, inside `"repeat"`, or inside a subtask object are **ignored on read**.
-- **Survival across rewrite:** Unknown keys survive on disk only while the line is untouched. Any operation that re-encodes the line through `ReminderTSVLine.text` **drops** unknown keys because `ReminderMeta` does not retain them; see [§12](#12-versioning--forward-compatibility) and [§13.8](#13-open-questions).
+- **Unknown top-level keys (normative preservation):** Every unknown top-level key and its JSON value (null, boolean, number, string, array, or object) **must** be retained on read and re-emitted on encode in sorted key order — including across composer edits, subtask toggles, repeat advancement, completion logging, and restore.
+- **Unknown nested keys:** Unknown keys nested *inside* `"repeat"` or *inside* individual subtask objects are ignored on read and may be dropped on rewrite (see [§13](#13-known-limitations)).
 
 ---
 
 ## 5. Repeat Rules (`RepeatRule`)
 
-*Swift references:* `RepeatRule` (`ios/WorkReminders/Shared/ReminderMeta.swift`).
+*Swift references:* `RepeatRule`, `WeekendDays` (`ios/WorkReminders/Shared/ReminderMeta.swift`).
 
 ### 5.1 Units & `every`
 Valid `unit` strings: `"day"`, `"week"`, `"month"`, `"year"`, `"weekday"`.
-- In programmatic construction (`RepeatRule(unit:every:)`): `every` is `1` when `unit == .weekday`, else `max(1, every)`.
+- In programmatic construction (`RepeatRule(unit:every:weekend:)`): `every` is `1` when `unit == .weekday`, else `max(1, every)`.
 - On JSON decode: `every` must be an integer `>= 1` (otherwise the `"repeat"` field is discarded as invalid); for `unit == .weekday`, any `every >= 1` is normalized to `1`.
 
-### 5.2 `shortLabel` Strings
+### 5.2 Weekday `"weekend"` Field
+For `unit == "weekday"`, the `"repeat"` object accepts an optional `"weekend"` key specifying which days are skipped:
+- **Type & encoding:** JSON array of ISO 8601 weekday integers (`1` = Monday, `2` = Tuesday, `3` = Wednesday, `4` = Thursday, `5` = Friday, `6` = Saturday, `7` = Sunday).
+- **Validity rules (strict on read):**
+  - Must be an array of integers (not strings, booleans, floats, or null).
+  - Length must be at least `1` and at most `6` (you cannot skip 0 days or all 7 days).
+  - Every element must be in `1...7`.
+  - Elements must be **strictly ascending** (ascending order with no duplicates: `a[i] < a[i+1]`).
+- **Default & omission rule:** A missing `"weekend"` key means **`[6, 7]`** (Saturday & Sunday). On encode, `"weekend"` **must be omitted** whenever the effective weekend equals `[6, 7]`, keeping all existing v2 lines byte-identical.
+- **Invalid `"weekend"` on read:** Treated as missing (defaults to `[6, 7]`) without discarding the rest of the `"repeat"` rule.
+- **Non-weekday units:** `"weekend"` on `"day"`, `"week"`, `"month"`, or `"year"` is ignored on read and **never** written.
+- **Per-device default setting (UI convention, not stored in TSV):** Each device stores a local Weekend setting (defaulting on first launch to the device region's weekend, e.g. `[5]` for `fa_IR`, `[5, 6]` for `ar_SA`, `[6, 7]` for `en_US`), applied to newly created Weekdays reminders. Editing an existing reminder preserves its stored `"weekend"` unless the user re-picks Weekdays.
+
+Examples:
+- `{"every":1,"unit":"weekday"}` → skips Saturday & Sunday (`[6, 7]`).
+- `{"every":1,"unit":"weekday","weekend":[5]}` → skips Friday (`[5]`).
+- `{"every":1,"unit":"weekday","weekend":[5,6]}` → skips Friday & Saturday (`[5, 6]`).
+- `{"every":1,"unit":"weekday","weekend":[7]}` → skips Sunday (`[7]`).
+
+### 5.3 `shortLabel` Strings
 
 | `unit` | `every` | `shortLabel` |
 |---|---|---|
-| `weekday` | any | `"Weekdays"` |
+| `weekday` | any (any `weekend`) | `"Weekdays"` |
 | `day` | `1` | `"Daily"` |
 | `day` | `n > 1` | `"Every <n> days"` |
 | `week` | `1` | `"Weekly"` |
@@ -240,20 +288,21 @@ Valid `unit` strings: `"day"`, `"week"`, `"month"`, `"year"`, `"weekday"`.
 | `year` | `1` | `"Yearly"` |
 | `year` | `n > 1` | `"Every <n> years"` |
 
-### 5.3 `nextDue(after due: Date, now: Date, calendar: Calendar) -> Date`
-- **Calendar & Time Zone:** Uses the supplied `calendar` (in production code defaults to `Calendar.current`; see [§13.5](#13-open-questions)). For portable cross-platform semantics (and all `repeat.json` fixtures), use the **Gregorian** calendar in the target IANA time zone with **Saturday and Sunday** as weekend days (`en_US_POSIX` locale).
-- **Anchor:** Always advances from the **original `due`** (never incrementally from intermediate clamped dates), so month-end and leap-day schedules never drift.
+### 5.4 `nextDue(after due: Date, now: Date, calendar: Calendar) -> Date`
+- **Calendar & Time Zone (normative):** Always uses the **Gregorian** calendar in the target/device time zone (`TimeZone.autoupdatingCurrent` by default, or the supplied `calendar.timeZone`). Never depends on `Calendar.current`'s calendar identifier (e.g. Persian/Japanese) or locale weekend definition.
+- **Anchor:** Always advances from the **original `due`** (never incrementally from intermediate clamped dates), so month-end, leap-day, and DST-gap schedules never drift.
 - **Strict inequality:** Returns the first occurrence **strictly after `now`** (`candidate > now`, **not** `>=`).
 - **Minimum step:** `k` (or `step`) starts at `1`, so even when `due > now` (completing a future reminder early), it always advances by at least one interval past `due`.
 - **Loop bound:** `maxSteps = 100_000`.
 
-#### 5.3.1 `weekday` Mode
+#### 5.4.1 `weekday` Mode
+Let `weekendSet` be the rule's `effectiveWeekend` (its `"weekend"` array if present and valid, else `{6, 7}`). For any Gregorian date, compute its ISO weekday (`1` = Monday … `7` = Sunday):
 1. For `step` in `1...100_000`:
-   - `candidate = calendar.date(byAdding: .day, value: step, to: due)` (preserving wall-clock hour and minute).
-   - If `candidate > now` and `!calendar.isDateInWeekend(candidate)`, return `candidate`.
-2. Fallback (if `due` is >100,000 days in the past): for `step` in `1...14`, return the first `calendar.date(byAdding: .day, value: step, to: now)` that is not in a weekend; else `now + 86_400` seconds.
+   - `candidate = greg.date(byAdding: .day, value: step, to: due)` (preserving wall-clock hour and minute).
+   - If `candidate > now` and `!weekendSet.contains(isoWeekday(candidate))`, return `candidate`.
+2. Fallback (if `due` is >100,000 days in the past): for `step` in `1...14`, return the first `greg.date(byAdding: .day, value: step, to: now)` whose ISO weekday is not in `weekendSet`; else `now + 86_400` seconds.
 
-#### 5.3.2 `day`, `week`, `month`, `year` Modes
+#### 5.4.2 `day`, `week`, `month`, `year` Modes
 Map `(unit, every)` to `(component, multiplier)`:
 - `day` → `(.day, every)`
 - `week` → `(.day, every * 7)`
@@ -262,11 +311,11 @@ Map `(unit, every)` to `(component, multiplier)`:
 
 1. For `k` in `1...100_000`:
    - `delta = k * multiplier` (stop if integer overflow).
-   - `candidate = calendar.date(byAdding: component, value: delta, to: due)`.
+   - `candidate = greg.date(byAdding: component, value: delta, to: due)`.
    - If `candidate > now`, return `candidate`.
-2. Fallback: `calendar.date(byAdding: component, value: multiplier, to: now) ?? (now + 86_400)`.
+2. Fallback: `greg.date(byAdding: component, value: multiplier, to: now) ?? (now + 86_400)`.
 
-#### 5.3.3 Calendar Edge Cases
+#### 5.4.3 Calendar & DST Edge Cases
 - **Month-end clamping (no drift):** Adding `k * every` months to `due` clamps the day-of-month to the last valid day of the target month while keeping the original `due` as anchor:
   - `2027-01-31 09:00` + 1 month → `2027-02-28 09:00`
   - `2027-01-31 09:00` + 2 months (when `now` is in March) → `2027-03-31 09:00`
@@ -274,7 +323,12 @@ Map `(unit, every)` to `(component, multiplier)`:
 - **Leap-day yearly (no drift):**
   - `2028-02-29 09:00` + 1 year → `2029-02-28 09:00`
   - `2028-02-29 09:00` + 4 years (when `now` is in 2031) → `2032-02-29 09:00`
-- **DST transitions:** Adding calendar days/months/years preserves the **local wall-clock time** (`HH:mm`), so a `09:00` daily reminder stays at `09:00` across a 23-hour spring-forward day and a 25-hour fall-back day. (For nonexistent/ambiguous times right inside a DST transition hour such as `02:30`, see [§13.6](#13-open-questions).)
+- **DST transitions (normative):**
+  - Adding calendar days/months/years preserves the **local wall-clock time** (`HH:mm`), so a `09:00` daily reminder stays at `09:00` across a 23-hour spring-forward day and a 25-hour fall-back day.
+  - **Spring-forward gap:** If the resulting local wall-clock time does not exist, it moves forward by the gap duration for that occurrence only, while subsequent occurrences still anchor to `due`'s original wall-clock time:
+    - `2026-03-28 02:30` daily (`Europe/Berlin`): `k = 1` → `2026-03-29 03:30` (`+02:00`, epoch `1774747800`); `k = 2` → `2026-03-30 02:30` (`+02:00`, epoch `1774830600`).
+  - **Fall-back overlap:** If the resulting local wall-clock time is ambiguous, it resolves to the **earlier** instant:
+    - `2026-10-24 02:30` daily (`Europe/Berlin`): `k = 1` → `2026-10-25 02:30` (`+02:00` CEST, epoch `1792888200`); `k = 2` → `2026-10-26 02:30` (`+01:00` CET, epoch `1792978200`).
 
 ---
 
@@ -285,25 +339,26 @@ Map `(unit, every)` to `(component, multiplier)`:
 Let `target` be the fresh `ReminderTSVLine` read from `reminders.tsv` for `id`, and `now` be the completion timestamp.
 
 ### 6.1 Repeating vs Non-Repeating
-A reminder advances on completion **if and only if** `target.meta.repeatRule != nil` **and** `ReminderTSVLine.parseDue(target.due) != nil`. (A repeating reminder whose `due` is `"someday"`, `""`, or free text cannot advance and is treated as non-repeating.)
+A reminder advances on completion **if and only if** `target.meta.repeatRule != nil` **and** `ReminderTSVLine.parseDue(target.due) != nil`. (A repeating reminder whose `due` is `"someday"` or free text cannot advance and is treated as non-repeating.)
 
 - **Non-repeating (or repeating without a parseable due date):**
   - Active `reminders.tsv`: the line is **removed** (`removeReminder`).
 - **Repeating with a parseable due date (`advancedForCompletion(now:calendar:)`):**
   - Active `reminders.tsv`: the line is **replaced in place** (keeping its line index in the file) with:
-    - `id`, `title`, `notesField`: unchanged.
-    - `due`: `formatDue(rule.nextDue(after: currentDue, now: now, calendar: calendar))`.
-    - `meta.repeatRule`: unchanged.
+    - `id`, `title`, `notesField`, `extraColumns`: unchanged.
+    - `due`: `formatDue(rule.nextDue(after: currentDue, now: now, calendar: calendar), timeZone: calendar.timeZone)`.
+    - `meta.repeatRule`: unchanged (including any custom `"weekend"`).
     - `meta.subtasks`: same order, `id`, and `title`, with every subtask's `done` reset to `false`.
     - `meta.completedAt`: `nil`.
+    - `meta.unknownFields`: preserved unchanged.
 
 ### 6.2 When "Keep Completed" Is Enabled
 1. Build a snapshot of the **pre-advance** `target` via `CompletedLog.entry(for: target, completedAt: now)`:
-   - Keeps `id`, original (old) `due`, `title`, `notesField`, and `subtasks` with their exact `done` states at completion time.
+   - Keeps `id`, original (old) `due`, `title`, `notesField`, `subtasks` (with their exact `done` states at completion time), `meta.unknownFields`, and `extraColumns`.
    - Drops `repeatRule` (`nil`).
    - Sets `completedAt = formatDue(now)`.
 2. **Write order:** Append the snapshot to `completed.tsv` **first**, then update (advance) or remove the line in `reminders.tsv` **second**. If the second write fails or the reminder disappeared concurrently, perform a best-effort removal of the appended line from `completed.tsv`.
-3. Clear `notified` entries for `id` (desktop).
+3. Clear `notified` entries for `id` (Mac only).
 
 ---
 
@@ -316,7 +371,7 @@ A reminder advances on completion **if and only if** `target.meta.repeatRule != 
   - `title: String` (non-empty; sanitized via `ReminderLine.sanitizeField` when edited in the composer)
   - `done: Bool` (default `false`)
 - **ID generation (`Subtask.makeID(existing:)`):** 6 characters uniformly chosen from lowercase ASCII alphanumeric `a-z0-9`, retrying until not in `existing`.
-- **Toggle (`togglingSubtask(id:)`):** Finds the first subtask with `subtask.id == id`, flips `done = !done`, and returns the updated `ReminderTSVLine` (preserving all other fields, subtask order, notes, and repeat rule). Returns `nil` if `id` is not found.
+- **Toggle (`togglingSubtask(id:)`):** Finds the first subtask with `subtask.id == id`, flips `done = !done`, and returns the updated `ReminderTSVLine` (preserving all other fields, subtask order, notes, repeat rule, unknown top-level meta keys, and extra TSV columns). Returns `nil` if `id` is not found.
 - **Set (`settingSubtask(id:done:)`):** Finds the first subtask with `subtask.id == id`, sets `subtask.done = done` (idempotent when already equal), and returns the updated `ReminderTSVLine`. Returns `nil` if `id` is not found.
 - **Ordering:** Subtasks preserve their exact array order in JSON; apps never re-sort subtasks on toggle or save.
 
@@ -327,10 +382,10 @@ A reminder advances on completion **if and only if** `target.meta.repeatRule != 
 *Swift references:* `CompletedLog`, `CompletedEntry` (`ios/WorkReminders/Shared/CompletedLog.swift`).
 
 ### 8.1 Entry Format (`CompletedLog.entry(for:completedAt:)`)
-Uses the exact same TSV v2 line format as `reminders.tsv`, with `meta.completedAt` set to `formatDue(completedAt)` (`"yyyy-MM-dd HH:mm"`), `meta.repeatRule = nil`, and `meta.subtasks` copied verbatim. Because `completedAt` is non-empty, a completed line always has 5 tab-separated fields (with an empty 4th field `\t\t` if `notesField` is empty).
+Uses the exact same TSV v2 line format as `reminders.tsv`, with `meta.completedAt` set to `formatDue(completedAt)` (`"yyyy-MM-dd HH:mm"`), `meta.repeatRule = nil`, and `meta.subtasks`, `meta.unknownFields`, and `extraColumns` copied verbatim. Because `completedAt` is non-empty, a completed line always has at least 5 tab-separated fields (with an empty 4th field `\t\t` if `notesField` is empty).
 
 ### 8.2 Appending (`CompletedLog.appending(_ entryLine:to text:)`)
-Splits `text` via `CompletedLog.splitLines`, appends `entryLine` at the end, and returns `lines.joined(separator: "\n") + "\n"`.
+Splits `text` via `CompletedLog.splitLines` (stripping any leading BOM and normalizing `\r\n`/`\r`/`\n`), appends `entryLine` at the end, and returns `lines.joined(separator: "\n") + "\n"`.
 
 ### 8.3 Removing (`CompletedLog.removing(exactLine:from text:)`)
 Splits `text` via `CompletedLog.splitLines` and searches for the **first** line equal to `exactLine`:
@@ -340,7 +395,7 @@ Splits `text` via `CompletedLog.splitLines` and searches for the **first** line 
 ### 8.4 Listing & Ordering (`CompletedLog.entries(in text:)`)
 1. Splits `text` via `CompletedLog.splitLines`, keeping each line's 0-based `index`.
 2. Skips lines where `ReminderTSVLine(line:)` returns `nil`.
-3. Parses `completedAt = tsv.meta.completedAt.flatMap(ReminderTSVLine.parseDue)`.
+3. Parses `completedAt = tsv.meta.completedAt.flatMap(ReminderTSVLine.parseDue)` (strict parsing).
 4. Sorts entries:
    - Parseable `completedAt` comes **before** `nil` `completedAt`.
    - When both have parseable `completedAt`: newer timestamp first (`l > r`); ties broken by **later file index first** (`lhs.index > rhs.index`, i.e., more recently appended first).
@@ -350,7 +405,7 @@ Splits `text` via `CompletedLog.splitLines` and searches for the **first** line 
 Builds an active `reminders.tsv` line from a completed `ReminderTSVLine`:
 - **ID collision rule:** If `!entry.id.isEmpty && !existingIDs.contains(entry.id)`, reuse `entry.id`. Otherwise (e.g. a repeating reminder still occupies that `id` in `reminders.tsv`), generate a new ID with `ReminderLine.makeID(title: entry.title, existingIDs: existingIDs)`.
 - Strips `completedAt` (`restoredMeta.completedAt = nil`).
-- Preserves `due`, `title`, `notesField`, `meta.subtasks`, and `meta.repeatRule` (which is `nil` for standard completed snapshots).
+- Preserves `due`, `title`, `notesField`, `meta.subtasks`, `meta.repeatRule` (which is `nil` for standard completed snapshots), `meta.unknownFields`, and `extraColumns`.
 - Encodes via `ReminderTSVLine.text`.
 
 ### 8.6 Merging (`CompletedLog.merging(folder:device:)`)
@@ -368,19 +423,19 @@ Computes the ordered union of non-empty lines, deduplicating by **exact line str
 
 ### 9.1 `mergeReminderTexts(folder:device:) -> (text: String, addedFromDevice: Int)`
 Combines a folder copy (authoritative) and a device copy:
-1. Start `resultLines = ReminderParser.splitLines(folder)` (every line from `folder` is kept verbatim in its original order, including blank or non-standard lines).
+1. Start `resultLines = ReminderParser.splitLines(folder)` (every line from `folder` is kept verbatim in its original order, including blank or non-standard lines, with any leading BOM stripped and line endings normalized to LF).
 2. Seed two sets from `folder`:
    - `existingIDs`: `firstField(of: line)` for every line in `folder` where `firstField` is non-empty (even if the line is otherwise malformed).
-   - `existingContents`: for every valid `ReminderTSVLine(line:)` in `folder`, add content key `(due: tsv.due, title: tsv.title, details: tsv.notesField, meta: tsv.meta.encodedField)`. Note that `meta` is canonicalized JSON and 3-field vs empty-4th-field lines both have `details == ""`.
+   - `existingContents`: for every valid `ReminderTSVLine(line:)` in `folder`, add content key `(due: tsv.due, title: tsv.title, details: tsv.notesField, meta: tsv.meta.encodedField, extraColumns: tsv.extraColumns)`. Note that `due` normalizes empty to `"someday"`, `meta` is canonicalized JSON (including unknown top-level keys), and 3-field vs empty-4th-field lines both have `details == ""`.
 3. Iterate `line` in `ReminderParser.splitLines(device)`:
    - If `ReminderTSVLine(line: line)` is `nil`, skip it (invalid/blank device lines are dropped).
-   - Compute `contentKey = (tsv.due, tsv.title, tsv.notesField, tsv.meta.encodedField)`.
+   - Compute `contentKey = (tsv.due, tsv.title, tsv.notesField, tsv.meta.encodedField, tsv.extraColumns)`.
    - If `existingIDs.contains(tsv.id)` **or** `existingContents.contains(contentKey)`, skip it (**folder wins** on ID conflict; identical content under another ID is deduplicated).
    - Otherwise, append raw `line` verbatim to `resultLines`, insert `tsv.id` into `existingIDs`, insert `contentKey` into `existingContents` (preventing duplicates within `device` too), and increment `addedFromDevice`.
 4. Return `text = resultLines.isEmpty ? "" : resultLines.joined(separator: "\n") + "\n"` and `addedFromDevice`.
 
 ### 9.2 `sameReminders(_ a: String, _ b: String) -> Bool`
-Computes the set of canonical tuples `(id, due, title, details: notesField, meta: meta.encodedField)` across all valid `ReminderTSVLine`s in `a` and `b`, and checks set equality. Ignores line order, CRLF vs LF, invalid/blank lines, duplicate identical lines, trailing empty 4th tabs, and non-canonical JSON key ordering/spacing in `meta`.
+Computes the set of canonical tuples `(id, due, title, details: notesField, meta: meta.encodedField, extraColumns)` across all valid `ReminderTSVLine`s in `a` and `b`, and checks set equality. Ignores line order, leading BOM, CR/CRLF vs LF, invalid/blank lines, duplicate identical lines, trailing empty 4th tabs, and non-canonical JSON key ordering/spacing in `meta`.
 
 ### 9.3 File Edit Helpers
 All operate on `ReminderParser.splitLines(text)` matching by `firstField(of: line) == id`:
@@ -392,12 +447,14 @@ All operate on `ReminderParser.splitLines(text)` matching by `firstField(of: lin
 
 ---
 
-## 10. `notified` File
+## 10. `notified` File (Mac-only)
 
 *Swift references:* `NotifiedEntries`, `ReminderStore.parseNotified`, `appendNotified`, `clearNotified`, `mutate`, `update`, `delete`, `completeKeeping` (`WorkReminders.swift`).
 
+> **Platform scope (normative):** `notified` in the shared folder is **Mac-only** state. Other platforms (iOS, Android, Windows) **must neither read nor write** the shared `notified` file; they keep their own per-device notified/scheduled alert state locally (for example, OS notification/alarm schedulers or a local app-private ledger).
+
 ### 10.1 Format
-Plain UTF-8 LF-delimited text file where each non-empty line is either:
+Plain UTF-8 LF-delimited text file (no BOM on write; leading `U+FEFF` stripped and `\r\n`/`\r`/`\n` split on read via `ReminderTSVLine.splitLines`) where each non-empty line is either:
 - **Current format:** `id\tdueRaw` (`NotifiedEntries.key(id:dueRaw:)`)
 - **Legacy format:** bare `id` (no tab)
 
@@ -424,7 +481,7 @@ A line belongs to `id` iff `line == id` **or** the substring before the first `"
 
 *Swift references:* `MDParser`, `MDBlock`, `MDListKind`, `MDListItem`, `MDTable`, `MDAlignment` (`ios/WorkReminders/Shared/Markdown.swift`); inline rendering in `MDInlineFormatter` (`ios/WorkReminders/SharedUI/MarkdownNotesView.swift`).
 
-`MDParser` is a **block-only** parser. Inline markdown (`**bold**`, `_italic_`, `` `code` ``, `[text](url)`, bare `http(s)://` auto-linking) is **not** parsed by `MDParser` — block text strings are kept raw and styled at UI render time (`MDInlineFormatter` using `AttributedString(markdown:options:)` with `.inlineOnlyPreservingWhitespace` plus `NSDataDetector` for bare HTTP(S) URLs).
+`MDParser` is the **sole canonical** notes parser across all implementations. (Legacy `parseDetails` is not part of the shared format.) `MDParser` is a **block-only** parser: inline markdown (`**bold**`, `_italic_`, `` `code` ``, `[text](url)`, bare `http(s)://` auto-linking) is **not** parsed by `MDParser` — block text strings are kept raw and styled at UI render time (`MDInlineFormatter` using `AttributedString(markdown:options:)` with `.inlineOnlyPreservingWhitespace` plus bare HTTP(S) URL detection).
 
 ### 11.1 Preprocessing & Indentation Helpers
 1. Empty input `""` returns `[]`.
@@ -473,7 +530,7 @@ At each non-blank line `i`, `parseBlocks` tries block constructs in **strict pri
   - Trailing `:` only → `"trailing"`
   - Leading `:` only or neither → `"leading"`
 - **Header match:** `headers.count == alignments.count && !headers.isEmpty`.
-- **Body rows:** Subsequent lines while `!isBlank(line) && line.contains("|")` and NOT (`parseFenceOpen`, `parseHeading`, `isHorizontalRule`, `isQuoteLine`). Each row's cell array is padded with `""` if shorter than `headers.count` or truncated if longer. A table may have `0` body rows.
+- **Body rows (normative stop condition):** Subsequent lines continue the table while `!isBlank(line) && line.contains("|")` and NOT (`parseFenceOpen`, `parseHeading`, `isHorizontalRule`, `isQuoteLine`). Note that list markers, legacy commands, or image lines containing `|` are **not** excluded and are consumed as table rows if they immediately follow a table without a blank line (e.g. `"- x | y"`). Each row's cell array is padded with `""` if shorter than `headers.count` or truncated if longer. A table may have `0` body rows.
 
 #### 11.2.4 Horizontal Rule
 - `leadingIndent <= 3`.
@@ -489,7 +546,7 @@ At each non-blank line `i`, `parseBlocks` tries block constructs in **strict pri
 #### 11.2.6 Lists
 - **Marker (`parseListMarker`):**
   - First rejects if `isHorizontalRule(line)` is true.
-  - Computes `indent = leadingIndent(line)` (note: no `<= 3` cap; see [§13.12](#13-open-questions)) and `rest = stripIndent(line, columns: indent)`.
+  - Computes `indent = leadingIndent(line)` with **no `<= 3` cap** (normative: e.g. `"    - item"` at top level starts a list with `baseIndent = 4`) and `rest = stripIndent(line, columns: indent)`.
   - **Unordered:** starts with `-`, `*`, or `+`, followed by `" "` or `"\t"`.
   - **Ordered:** starts with 1 to 9 ASCII digits (`0`–`9`), followed by `.` or `)`, followed by `" "` or `"\t"`.
   - `content`: remainder after marker + single space/tab, trimmed of `.whitespaces`.
@@ -497,8 +554,8 @@ At each non-blank line `i`, `parseBlocks` tries block constructs in **strict pri
 - **Grouping & Nesting (`parseList`):**
   - `baseIndent = firstMarker.indent`, `ordered = firstMarker.isOrdered`, `start = firstMarker.startNumber` (if ordered).
   - Sibling items continue the list when `marker.isOrdered == ordered` and `baseIndent <= marker.indent < baseIndent + 2`. Different unordered markers (`-`/`*`/`+`) or ordered delimiters (`.`/`)`) stay in the same list.
-  - Blank lines between items are skipped if the next non-blank line is a compatible sibling marker.
-  - **Child lines:** Lines after an item with `leadingIndent >= baseIndent + 2` (plus intermediate blank lines if followed by a line with `leadingIndent >= baseIndent + 2`) are collected, dedented by the minimum `leadingIndent` among non-blank child lines, and recursively parsed via `parseBlocks`.
+  - **Blank lines between items (normative):** Any number of consecutive blank lines (`1+`) between items are skipped if the next non-blank line is a compatible sibling marker (so `"- a\n\n\n- b"` produces a **single** list with 2 items).
+  - **Child lines:** Lines after an item with `leadingIndent >= baseIndent + 2` (plus any number of intermediate blank lines if followed by a line with `leadingIndent >= baseIndent + 2`) are collected, dedented by the minimum `leadingIndent` among non-blank child lines, and recursively parsed via `parseBlocks`.
   - Non-blank lines indented `< baseIndent + 2` that are not compatible sibling markers end the list (no lazy paragraph continuation).
 
 #### 11.2.7 Legacy Command Line
@@ -510,7 +567,14 @@ At each non-blank line `i`, `parseBlocks` tries block constructs in **strict pri
 - Must start with `"!["` and end with `")"`.
 - Split the inner body on the **first** `"]("` into `alt` and `urlString` (with `urlString` trimmed of `.whitespaces`).
 - Reject if `alt` contains `"]"`, `urlString` contains `")"`, or `urlString` is empty.
-- Parse `urlString` as a URL: `scheme` (case-insensitive) must be `"http"` or `"https"` and `host` must be non-empty.
+- **Explicit URL validation (normative — do not rely on platform `URL`/`URI` leniency):**
+  1. `urlString` must contain **no** whitespace (`UnicodeScalar.properties.isWhitespace`) and no ASCII control characters (`U+0000`–`U+001F`, `U+007F`).
+  2. `urlString` must start with `"http://"` or `"https://"` (ASCII case-insensitive on the scheme).
+  3. Extract the authority component between `"://"` and the first `"/"`, `"?"`, `"#"`, or end-of-string; strip any optional `"userinfo@"` prefix up to the last `"@"`.
+  4. The host portion of the authority must be **non-empty**:
+     - If starting with `"["`, must have a matching `"]"` with non-empty content inside, optionally followed by `":"` and ASCII digits.
+     - Otherwise, if containing `":"`, the part before `":"` must be non-empty and the port after `":"` must be ASCII digits (or empty).
+  5. Non-ASCII characters in the path/query/host (e.g. `https://example.com/تست.png`) are allowed as long as rules 1–4 hold.
 
 #### 11.2.9 Paragraph
 - Consumes the current line and every subsequent line until a blank line, EOF, or a line where `startsBlock` returns `true`. Each line is kept verbatim (no trimming) in `lines: [String]`.
@@ -549,80 +613,15 @@ Each element of `list.items` (`MDListItem`) has shape:
 
 *Swift references:* `ReminderTSVLine` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderMeta` (`ios/WorkReminders/Shared/ReminderMeta.swift`), `ReminderCore.swift`.
 
-To allow older apps to coexist safely with newer format versions (such as planned v3):
+To allow older v2 apps to coexist safely with newer format versions (such as planned v3):
 1. **Untouched lines are never rewritten:** Targeted edits (`removeReminder`, `replaceReminder`, `mutateReminderLine`, `appendReminder`) only modify the target line and write every other line back verbatim.
-2. **Extra TSV columns (column 6+):** `ReminderTSVLine(line:)` accepts lines with `fields.count >= 6` without failing (ignores extra columns on read).
-3. **Unknown JSON keys in `meta`:** `ReminderMeta.decode` ignores unknown top-level keys, unknown keys inside `"repeat"`, and unknown keys inside subtask objects, while still decoding all known fields.
-4. **Unknown values inside known `meta` keys:** `LenientDecode` ensures an unknown `repeat.unit` or malformed subtask element only drops that field/element instead of discarding the entire `meta` object or the entire reminder line.
-5. **Current rewrite caveat:** Today in Swift, rewriting a line through `ReminderTSVLine.text` drops any unknown meta keys and any 6th+ TSV columns on *that* rewritten line (see [§13.8](#13-open-questions)). New implementations should keep this limitation in mind until format v3 defines preservation rules.
+2. **Extra TSV columns (column 6+) are preserved:** `ReminderTSVLine(line:)` retains all columns after column 5 and re-emits them verbatim after the `meta` column whenever the line is rewritten (edits, subtask toggles, repeat advancement, completion logging, restore).
+3. **Unknown top-level JSON keys in `meta` are preserved:** `ReminderMeta.decode` retains all unknown top-level keys (any JSON value) and re-emits them on encode merged into the sorted key order across all rewrite paths.
+4. **Unknown values inside known `meta` keys degrade leniently:** `LenientDecode` ensures an unknown `repeat.unit`, invalid `repeat.weekend`, or malformed subtask element only discards that field/element instead of discarding the entire `meta` object or the reminder line.
 
 ---
 
-## 13. Open Questions
+## 13. Known Limitations
 
-The items below reflect **actual current Swift behaviour** that appears ambiguous, platform-dependent, or potentially buggy. They are intentionally excluded from the "must pass" fixture set until resolved across all implementations.
-
-1. **UTF-8 BOM (`U+FEFF`) on read:**
-   - *Input:* `"\u{FEFF}id-1\t2026-12-23 09:00\tTask\n"`
-   - *Current Swift output:* `ReminderParser.parseReminders` produces `id = "\u{FEFF}id-1"` (BOM is not stripped by `String(contentsOf:encoding:.utf8)`).
-   - *Question:* Should readers strip a leading UTF-8 BOM (important on Windows where editors sometimes write UTF-8 BOM)?
-
-2. **CRLF handling discrepancy in Mac `ReminderStore.splitLines`:**
-   - *Input:* `"a\t2026-12-23 09:00\tOne\r\nb\t2026-12-23 10:00\tTwo\r\n"`
-   - *Current Swift output:* `ReminderParser.splitLines` (`ReminderCore.swift`) and `CompletedLog.splitLines` (`CompletedLog.swift`) split on `"\n"` and `"\r\n"` → 2 lines. `ReminderStore.splitLines` (`WorkReminders.swift:911`) uses `split(separator: "\n")`, which in Swift does **not** match the `"\r\n"` grapheme cluster → 1 line containing `"\r\n"`. Neither splits on standalone `"\r"`.
-   - *Question:* Should `WorkReminders.swift` be aligned with `ReminderParser.splitLines`, and should standalone `"\r"` also be treated as a line ending?
-
-3. **Lenient `DateFormatter` on invalid calendar dates and unpadded digits:**
-   - *Input:* `"2026-02-30 10:00"` and `"2026-1-5 9:00"`
-   - *Current Swift output:* `Format.parseDue("2026-02-30 10:00")` returns `2026-03-02 10:00` (rolls over!); `Format.parseDue("2026-1-5 9:00")` returns `2026-01-05 09:00`. (`Format.parseDue("2025-99-99")` returns `nil`.)
-   - *Question:* Should the cross-platform contract strictly require exact `^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$` with valid calendar dates (matching Kotlin `java.time.LocalDateTime` strict parsing), rejecting `"2026-02-30 10:00"` and `"2026-1-5 9:00"`?
-
-4. **Empty `due` field (`id\t\ttitle`):**
-   - *Input:* `"id-1\t\tEmpty due"`
-   - *Current Swift output:* `ReminderTSVLine(line:)` accepts it (`due == ""`), `dueDate == nil`, and `Reminder.isDue` evaluates `"" <= nowRaw` → `true` (appears as **Due**!). By contrast, `ReminderLine.make` replaces empty `dueRaw` with `"someday"`.
-   - *Question:* Should an empty `due` field be treated as `"someday"` (not due) or remain as-is?
-
-5. **Locale- and calendar-dependent `RepeatRule.nextDue` default (`Calendar.current`):**
-   - *Input:* `RepeatRule(unit: .weekday, every: 1)` on `2026-12-24 10:00` (Thursday) with `now = 2026-12-24 10:00`.
-   - *Current Swift output:* With `en_US_POSIX` (`Sat`/`Sun` weekend) → `2026-12-25 10:00` (Friday). With `fa_IR` (`Fri`-only weekend) → `2026-12-26 10:00` (Saturday). With `ar_SA` (`Fri`/`Sat` weekend) → `2026-12-27 10:00` (Sunday). Also `advancedForCompletion` parses/formats `due` with hardcoded `.gregorian` + local TZ even if a non-Gregorian `Calendar.current` is active or a different `calendar` is passed.
-   - *Question:* Should `RepeatRule.nextDue` always pin `.gregorian` + Monday–Friday (`Sat`/`Sun` weekend), or should "Weekdays" intentionally follow the user's locale weekend?
-
-6. **Nonexistent / ambiguous local times during DST transitions:**
-   - *Input:* `due = "2026-03-28 02:30"`, `rule = {unit: "day", every: 1}`, `now = "2026-03-28 02:30"`, `timeZone = "Europe/Berlin"` (clocks jump `02:00 → 03:00` on `2026-03-29`).
-   - *Current Swift output:* `nextDue` returns `2026-03-29 03:30` (+1 day shifts forward by 1 hour), and `k = 2` from the same anchor returns `2026-03-30 02:30`. On fall-back (`2026-10-25 02:30` in `Europe/Berlin`), `DateFormatter` resolves to the first (CEST, `+02:00`) occurrence (`1792891800`).
-   - *Question:* Should the spec mandate Foundation's gap/fold resolution across Kotlin (`ZonedDateTime`) and Blood, or leave transition-hour wall-clock times platform-defined?
-
-7. **Literal `" ;; "` inside user notes:**
-   - *Input:* `notes = "Wait ;; what"`
-   - *Current Swift output:* `NotesCodec.field(fromNotes:)` returns `"Wait ;; what"`, and `NotesCodec.notes(fromField:)` splits it into `"Wait\nwhat"` (two lines).
-   - *Question:* Should `" ;; "` stay unescaped (current v2 behaviour) or get an escaping scheme in a future format version?
-
-8. **Unknown `ReminderMeta` keys and 6th+ TSV columns dropped on line rewrite:**
-   - *Input:* `id-1\t2026-12-24 09:00\tTask\t\t{"futureKey":1,"repeat":{"every":1,"unit":"day"}}`
-   - *Current Swift output:* `ReminderTSVLine(line:)` parses `repeat` cleanly, but calling `.text` (e.g. after toggling a subtask or advancing repeat) outputs `id-1\t2026-12-24 09:00\tTask\t\t{"repeat":{"every":1,"unit":"day"}}` — dropping `"futureKey"`.
-   - *Question:* Should v2/v3 readers preserve unknown JSON keys round-trip when mutating a line?
-
-9. **`ReminderLine.make` `completedAt` stripping mismatch between iOS and Mac:**
-   - *Input:* `ReminderLine.make(id: "t1", dueRaw: "2026-12-28 10:00", title: "Task", notes: "", meta: ReminderMeta(completedAt: "2026-12-28 14:05"))`
-   - *Current Swift output:* `ReminderCore.swift` strips `completedAt` → `"t1\t2026-12-28 10:00\tTask"`. `WorkReminders.swift:318` does **not** strip `completedAt` → `"t1\t2026-12-28 10:00\tTask\t\t{\"completedAt\":\"2026-12-28 14:05\"}"`.
-   - *Question:* Should `WorkReminders.swift` be aligned with `ReminderCore.swift` (stripping `completedAt`)?
-
-10. **Legacy `ReminderParser.parseDetails` vs `MDParser.parse` on empty backticks and indented commands:**
-    - *Input:* `"``"` and `"  `cmd`"`
-    - *Current Swift output:* `ReminderParser.parseDetails("``")` → `[.code("")]`; `MDParser.parse("``")` → `[.paragraph(["``"])]`. `ReminderParser.parseDetails("  `cmd`")` → `[.text("  `cmd`")]`; `MDParser.parse("  `cmd`")` → `[.command("cmd")]`.
-    - *Question:* Will Kotlin/Blood omit legacy `parseDetails` completely and rely solely on `MDParser`?
-
-11. **Standalone image URL validation (`MDParser.parseImageLine`):**
-    - *Input:* `"![alt](https://example.com/a b.png)"` or `"![alt](https://example.com/تست.png)"`
-    - *Current Swift output:* Depends on Foundation's `URL(string:)` (which on macOS 14+/iOS 17+ auto-percent-encodes some characters under RFC 3986/WHATWG parsing, whereas older Foundation and `java.net.URI` reject unencoded spaces).
-    - *Question:* Should the spec define an explicit ASCII/no-whitespace URL rule for `parseImageLine`?
-
-12. **Minor `MDParser` edge cases (list indent, multi-blank list lookahead, table body stops):**
-    - *Input A:* `"    - item"` (4 leading spaces at top level) → `MDParser.parse` produces `.list(kind: .unordered, items: [MDListItem(text: "item")])` because `parseListMarker` does not enforce `indent <= 3`.
-    - *Input B:* `"- a\n\n\n- b"` (2 blank lines between items) → `MDParser.parse` produces a **single** `.list` with 2 items (despite a code comment saying "a single blank line").
-    - *Input C:* `"| a | b |\n| - | - |\n- x | y"` → `MDParser.parse` absorbs `"- x | y"` as a table row because the table body loop checks fence/heading/rule/quote but not list/command/image.
-    - *Question:* Are all three intentional to preserve across ports, or should any be tightened?
-
-13. **`notified` file sharing across desktop platforms:**
-    - *Current state:* Only the Mac app (`WorkReminders.swift`) reads and writes `notified`; iOS ignores it completely.
-    - *Question:* Should the Windows (Blood) app share the `notified` file in the sync folder (meaning dismissing/notifying on Mac suppresses Windows too), or keep a local per-machine `notified` file?
+1. **Literal `" ;; "` inside user notes:** The notes line separator `" ;; "` is not escaped in format v2. If a user types literal `" ;; "` inside a note line (e.g. `"Wait ;; what"`), `NotesCodec.field(fromNotes:)` writes it as `"Wait ;; what"`, and `NotesCodec.notes(fromField:)` decodes it back as two lines (`"Wait\nwhat"`).
+2. **Unknown keys nested inside `"repeat"` or subtask objects:** While unknown **top-level** keys in `meta` and extra TSV columns beyond column 5 are preserved round-trip, unknown keys nested inside `"repeat"` or inside individual subtask objects may still be dropped when a line is rewritten.

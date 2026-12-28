@@ -89,6 +89,67 @@
         "completedAt": null
       },
       "expectedField": "{\"subtasks\":[{\"done\":false,\"id\":\"ctrl01\",\"title\":\"a\\bb\\fc\\u0001d\"}]}"
+    },
+    {
+      "name": "encode-repeat-weekday-default-weekend-6-7-omitted",
+      "meta": {
+        "repeat": { "unit": "weekday", "every": 1, "weekend": [6, 7] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "encode-repeat-weekday-weekend-5-friday",
+      "meta": {
+        "repeat": { "unit": "weekday", "every": 1, "weekend": [5] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]}}"
+    },
+    {
+      "name": "encode-repeat-weekday-weekend-5-6",
+      "meta": {
+        "repeat": { "unit": "weekday", "every": 1, "weekend": [5, 6] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5,6]}}"
+    },
+    {
+      "name": "encode-repeat-non-weekday-never-writes-weekend",
+      "meta": {
+        "repeat": { "unit": "day", "every": 1, "weekend": [5] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedField": "{\"repeat\":{\"every\":1,\"unit\":\"day\"}}"
+    },
+    {
+      "name": "encode-unknown-top-level-keys-merged-sorted",
+      "meta": {
+        "repeat": { "unit": "day", "every": 1 },
+        "subtasks": [],
+        "completedAt": null,
+        "unknownFields": {
+          "zebra": { "b": true, "a": null },
+          "alpha": 1
+        }
+      },
+      "expectedField": "{\"alpha\":1,\"repeat\":{\"every\":1,\"unit\":\"day\"},\"zebra\":{\"a\":null,\"b\":true}}"
+    },
+    {
+      "name": "encode-unknown-top-level-keys-only",
+      "meta": {
+        "repeat": null,
+        "subtasks": [],
+        "completedAt": null,
+        "unknownFields": {
+          "futureTag": "v3/beta"
+        }
+      },
+      "expectedField": "{\"futureTag\":\"v3/beta\"}"
     }
   ],
   "decode": [
@@ -149,14 +210,31 @@
       "expectedReencoded": ""
     },
     {
-      "name": "decode-unknown-keys-ignored-and-known-preserved",
+      "name": "decode-unknown-top-level-preserved-nested-dropped",
       "field": "{\"futureVersion\":3,\"repeat\":{\"every\":1,\"extra\":true,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"note\":\"extra\",\"title\":\"Keep me\"}]}",
       "expectedMeta": {
         "repeat": { "unit": "day", "every": 1 },
         "subtasks": [{ "id": "s1", "title": "Keep me", "done": false }],
-        "completedAt": null
+        "completedAt": null,
+        "unknownFields": { "futureVersion": 3 }
       },
-      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Keep me\"}]}"
+      "expectedReencoded": "{\"futureVersion\":3,\"repeat\":{\"every\":1,\"unit\":\"day\"},\"subtasks\":[{\"done\":false,\"id\":\"s1\",\"title\":\"Keep me\"}]}"
+    },
+    {
+      "name": "decode-unknown-top-level-all-json-types-round-trip",
+      "field": "{\"zNull\":null,\"aFlag\":true,\"mList\":[1,\"x/y\",false],\"obj\":{\"k2\":2,\"k1\":\"v\"}}",
+      "expectedMeta": {
+        "repeat": null,
+        "subtasks": [],
+        "completedAt": null,
+        "unknownFields": {
+          "aFlag": true,
+          "mList": [1, "x/y", false],
+          "obj": { "k1": "v", "k2": 2 },
+          "zNull": null
+        }
+      },
+      "expectedReencoded": "{\"aFlag\":true,\"mList\":[1,\"x/y\",false],\"obj\":{\"k1\":\"v\",\"k2\":2},\"zNull\":null}"
     },
     {
       "name": "decode-repeat-every-zero-rejected-siblings-preserved",
@@ -222,6 +300,126 @@
         "completedAt": null
       },
       "expectedReencoded": "{\"repeat\":{\"every\":2,\"unit\":\"day\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-weekend-5-friday",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1, "weekend": [5] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]}}"
+    },
+    {
+      "name": "decode-repeat-weekday-weekend-5-6",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5,6]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1, "weekend": [5, 6] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5,6]}}"
+    },
+    {
+      "name": "decode-repeat-weekday-weekend-6-7-canonicalizes-to-omitted",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[6,7]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-every-3-normalizes-keeping-weekend",
+      "field": "{\"repeat\":{\"every\":3,\"unit\":\"weekday\",\"weekend\":[5]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1, "weekend": [5] },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-empty-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-all-7-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[1,2,3,4,5,6,7]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-out-of-range-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[0,5]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-above-7-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5,8]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-duplicates-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5,5]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-unsorted-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[6,5]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-weekday-invalid-weekend-wrong-type-treated-as-missing",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":\"fri\"}}",
+      "expectedMeta": {
+        "repeat": { "unit": "weekday", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"weekday\"}}"
+    },
+    {
+      "name": "decode-repeat-non-weekday-ignores-weekend",
+      "field": "{\"repeat\":{\"every\":1,\"unit\":\"week\",\"weekend\":[5]}}",
+      "expectedMeta": {
+        "repeat": { "unit": "week", "every": 1 },
+        "subtasks": [],
+        "completedAt": null
+      },
+      "expectedReencoded": "{\"repeat\":{\"every\":1,\"unit\":\"week\"}}"
     }
   ]
 }

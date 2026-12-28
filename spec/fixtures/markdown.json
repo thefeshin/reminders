@@ -484,17 +484,20 @@
     },
     {
       "name": "image-valid-http-https-and-empty-alt",
-      "input": "![Diagram](https://example.com/img.png)\n![](http://example.org/a/b?x=1)\n  ![Upper](HTTPS://EXAMPLE.COM/pic.webp)  ",
+      "input": "![Diagram](https://example.com/img.png)\n![](http://example.org/a/b?x=1)\n  ![Upper](HTTPS://EXAMPLE.COM/pic.webp)  \n![Persian](https://example.com/تست.png)\n![Port](https://example.com:8080/a.png)\n![IPv6](https://[::1]:8080/a.png)",
       "expectedBlocks": [
         { "type": "image", "alt": "Diagram", "url": "https://example.com/img.png" },
         { "type": "image", "alt": "", "url": "http://example.org/a/b?x=1" },
-        { "type": "image", "alt": "Upper", "url": "HTTPS://EXAMPLE.COM/pic.webp" }
+        { "type": "image", "alt": "Upper", "url": "HTTPS://EXAMPLE.COM/pic.webp" },
+        { "type": "image", "alt": "Persian", "url": "https://example.com/تست.png" },
+        { "type": "image", "alt": "Port", "url": "https://example.com:8080/a.png" },
+        { "type": "image", "alt": "IPv6", "url": "https://[::1]:8080/a.png" }
       ],
       "expectedCodeCommands": []
     },
     {
       "name": "image-invalid-schemes-or-syntax-stay-paragraph",
-      "input": "![Local](file:///tmp/a.png)\n![FTP](ftp://example.com/a.png)\n![JS](javascript:alert(1))\n![NoHost](https://)\n![Extra](https://example.com/a.png) text\n![Bad]Alt](https://example.com/a.png)",
+      "input": "![Local](file:///tmp/a.png)\n![FTP](ftp://example.com/a.png)\n![JS](javascript:alert(1))\n![NoHost](https://)\n![EmptyHostPath](https:///a.png)\n![EmptyHostPort](https://:8080/a.png)\n![EmptyHostUser](https://user@/a.png)\n![Space](https://example.com/a b.png)\n![Tab](https://example.com/a\tb.png)\n![NoSlashes](http:example.com/a.png)\n![Extra](https://example.com/a.png) text\n![Bad]Alt](https://example.com/a.png)",
       "expectedBlocks": [
         {
           "type": "paragraph",
@@ -503,6 +506,12 @@
             "![FTP](ftp://example.com/a.png)",
             "![JS](javascript:alert(1))",
             "![NoHost](https://)",
+            "![EmptyHostPath](https:///a.png)",
+            "![EmptyHostPort](https://:8080/a.png)",
+            "![EmptyHostUser](https://user@/a.png)",
+            "![Space](https://example.com/a b.png)",
+            "![Tab](https://example.com/a\tb.png)",
+            "![NoSlashes](http:example.com/a.png)",
             "![Extra](https://example.com/a.png) text",
             "![Bad]Alt](https://example.com/a.png)"
           ]

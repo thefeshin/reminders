@@ -452,7 +452,7 @@ enum MDParser {
         var i = startIndex
 
         while i < lines.count {
-            // Skip a single blank line if the next non-blank line continues this list.
+            // Skip blank lines if the next non-blank line continues this list.
             if isBlank(lines[i]) {
                 var lookahead = i + 1
                 while lookahead < lines.count && isBlank(lines[lookahead]) {
@@ -644,6 +644,57 @@ enum MDParser {
 
     // MARK: - Standalone Image Line
 
+    private static func isValidImageURL(_ urlString: String) -> Bool {
+        guard !urlString.isEmpty else { return false }
+        // Reject any whitespace or ASCII control characters explicitly (no URL(string:) leniency).
+        for scalar in urlString.unicodeScalars {
+            if scalar.properties.isWhitespace || scalar.value < 0x20 || scalar.value == 0x7F {
+                return false
+            }
+        }
+        let lower = urlString.lowercased()
+        let authorityStart: String.Index
+        if lower.hasPrefix("https://") {
+            authorityStart = urlString.index(urlString.startIndex, offsetBy: 8)
+        } else if lower.hasPrefix("http://") {
+            authorityStart = urlString.index(urlString.startIndex, offsetBy: 7)
+        } else {
+            return false
+        }
+
+        let remainder = urlString[authorityStart...]
+        let authorityEnd = remainder.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? remainder.endIndex
+        var authority = remainder[..<authorityEnd]
+        if let atIndex = authority.lastIndex(of: "@") {
+            authority = authority[authority.index(after: atIndex)...]
+        }
+        guard !authority.isEmpty else { return false }
+
+        if authority.hasPrefix("[") {
+            guard let closeBracket = authority.firstIndex(of: "]") else { return false }
+            let ipv6Inner = authority[authority.index(after: authority.startIndex)..<closeBracket]
+            guard !ipv6Inner.isEmpty else { return false }
+            let afterBracket = authority[authority.index(after: closeBracket)...]
+            if !afterBracket.isEmpty {
+                guard afterBracket.hasPrefix(":") else { return false }
+                let port = afterBracket.dropFirst()
+                guard port.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+            }
+            return true
+        }
+
+        if let colonIndex = authority.firstIndex(of: ":") {
+            let host = authority[..<colonIndex]
+            let port = authority[authority.index(after: colonIndex)...]
+            guard !host.isEmpty, port.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+                return false
+            }
+            return true
+        }
+
+        return true
+    }
+
     private static func parseImageLine(_ line: String) -> MDBlock? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("!["), trimmed.hasSuffix(")") else {
@@ -655,14 +706,7 @@ enum MDParser {
         }
         let alt = String(body[..<splitRange.lowerBound])
         let urlString = String(body[splitRange.upperBound...]).trimmingCharacters(in: .whitespaces)
-        guard !alt.contains("]"), !urlString.contains(")"), !urlString.isEmpty else {
-            return nil
-        }
-        guard let url = URL(string: urlString),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host,
-              !host.isEmpty else {
+        guard !alt.contains("]"), !urlString.contains(")"), isValidImageURL(urlString) else {
             return nil
         }
         return .image(alt: alt, url: urlString)

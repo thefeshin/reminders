@@ -20,27 +20,23 @@ struct CompletedEntry: Identifiable, Equatable, Hashable, Sendable {
 
 enum CompletedLog {
     static func splitLines(_ text: String) -> [String] {
-        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map { line -> String in
-            line.hasSuffix("\r") ? String(line.dropLast()) : String(line)
-        }
-        if lines.last == "" { lines.removeLast() }
-        return lines
+        ReminderTSVLine.splitLines(text)
     }
 
     /// Creates a completed-log snapshot of a reminder line.
-    /// Keeps the original due and subtasks, drops any repeat rule, and sets `completedAt`.
+    /// Keeps the original due, subtasks, unknown top-level meta keys, and extra TSV columns,
+    /// drops any repeat rule, and sets `completedAt`.
     static func entry(for line: ReminderTSVLine, completedAt: Date) -> ReminderTSVLine {
-        let meta = ReminderMeta(
-            repeatRule: nil,
-            subtasks: line.meta.subtasks,
-            completedAt: ReminderTSVLine.formatDue(completedAt)
-        )
+        var meta = line.meta
+        meta.repeatRule = nil
+        meta.completedAt = ReminderTSVLine.formatDue(completedAt)
         return ReminderTSVLine(
             id: line.id,
             due: line.due,
             title: line.title,
             notesField: line.notesField,
-            meta: meta
+            meta: meta,
+            extraColumns: line.extraColumns
         )
     }
 
@@ -68,7 +64,7 @@ enum CompletedLog {
         var indexed: [(index: Int, entry: CompletedEntry)] = []
         for (index, line) in splitLines(text).enumerated() {
             guard let tsv = ReminderTSVLine(line: line) else { continue }
-            let completedAt = tsv.meta.completedAt.flatMap(ReminderTSVLine.parseDue)
+            let completedAt = tsv.meta.completedAt.flatMap { ReminderTSVLine.parseDue($0) }
             indexed.append((index: index, entry: CompletedEntry(line: line, tsv: tsv, completedAt: completedAt)))
         }
         indexed.sort { lhs, rhs in
@@ -107,7 +103,8 @@ enum CompletedLog {
             due: entry.due,
             title: entry.title,
             notesField: entry.notesField,
-            meta: restoredMeta
+            meta: restoredMeta,
+            extraColumns: entry.extraColumns
         ).text
     }
 

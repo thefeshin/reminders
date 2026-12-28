@@ -15,6 +15,7 @@ final class AppSettings: ObservableObject {
         static let swipeEnabled = "settings.swipeEnabled"
         static let swipeLeftAction = "settings.swipeLeftAction"
         static let swipeRightAction = "settings.swipeRightAction"
+        static let weekendDays = "settings.weekendDays"
     }
 
     private let defaults: UserDefaults
@@ -67,6 +68,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    @Published var weekendDays: [Int] {
+        didSet {
+            defaults.set(weekendDays, forKey: Keys.weekendDays)
+        }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.appearance = defaults.string(forKey: Keys.appearance)
@@ -91,6 +98,7 @@ final class AppSettings: ObservableObject {
             .flatMap(SwipeAction.init(rawValue:)) ?? .delete
         self.swipeRightAction = defaults.string(forKey: Keys.swipeRightAction)
             .flatMap(SwipeAction.init(rawValue:)) ?? .markDone
+        self.weekendDays = WeekendDays.loadOrInitialize(from: defaults, key: Keys.weekendDays)
     }
 
     var alertProfile: AlertProfile {

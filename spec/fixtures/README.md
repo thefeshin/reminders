@@ -7,27 +7,35 @@ Every test case object across all files has a unique `name` string within its fi
 ## Running the Fixtures
 
 - **Swift:** compiled into `coretests` via `ios/Tests/FixtureTests.swift`. Reads fixtures from the directory in the `WR_FIXTURES` environment variable, defaulting to `spec/fixtures` relative to the current working directory.
-- **Other languages:** load each `*.json` file below, parse UTF-8 JSON, run every section's cases against your implementation, and fail if any case disagrees with the expected value. For `repeat.json`, pin your calendar/formatter to each case's IANA `timeZone` with the Gregorian calendar and Saturday–Sunday weekends (do not depend on the host machine's time zone or locale).
+- **Other languages:** load each `*.json` file below, parse UTF-8 JSON, run every section's cases against your implementation, and fail if any case disagrees with the expected value. For `repeat.json` and `lines.json` (`parseDue`), pin your Gregorian calendar/formatter to each case's IANA `timeZone` (do not depend on the host machine's time zone or locale).
 
 ## File Schemas
 
 ### `lines.json`
-Tests TSV v2 line parsing/re-encoding (`ReminderTSVLine`), line construction (`ReminderLine.make`), ID generation (`ReminderLine.makeID`), and whole-file parsing/sorting (`ReminderParser.parseReminders`).
+Tests TSV v2 line parsing/re-encoding (`ReminderTSVLine`), strict due parsing (`ReminderTSVLine.parseDue`), line construction (`ReminderLine.make`), ID generation (`ReminderLine.makeID`), and whole-file parsing/sorting/BOM/line-endings/isDue (`ReminderParser.parseReminders`).
 
 - `parseAndEncode[]`:
   - `name` (string)
   - `line` (string): raw single TSV line (without line terminator)
   - `valid` (bool): whether `ReminderTSVLine(line:)` accepts the line
   - When `valid == true`:
-    - `expected` (object): `{ id, due, title, notesField, notes, meta }` (`meta` uses the canonical meta object shape below)
+    - `expected` (object): `{ id, due, title, notesField, notes, meta, extraColumns? }` (`meta` uses the canonical meta object shape below; omitted `extraColumns` means `[]`)
     - `expectedReencoded` (string): exact `ReminderTSVLine.text`
-    - `expectedLegacyDetails` (optional array of `{ type: "text"|"code", value: string }`): checks `ReminderParser.parseDetails(notesField)` when present
+    - `expectedLegacyDetails` (optional array of `{ type: "text"|"code", value: string }`): Swift-only legacy check (not part of the shared format)
+- `parseDue[]`:
+  - `name` (string)
+  - `raw` (string): raw due string
+  - `timeZone` (string): IANA time zone identifier (e.g. `"UTC"`, `"Europe/Berlin"`, `"America/New_York"`)
+  - `valid` (bool): whether strict `parseDue` accepts the string
+  - When `valid == true`:
+    - `expectedFormatted` (string): `formatDue(date, timeZone:)` result
+    - `expectedEpoch` (optional int): exact Unix timestamp in seconds (used to verify DST gap and fall-back earlier-instant resolution)
 - `makeLine[]`:
-  - `name`, `id`, `dueRaw`, `title`, `notes`, `meta`, `expectedLine`
+  - `name`, `id`, `dueRaw`, `title`, `notes`, `meta`, `extraColumns?` (optional string[]), `expectedLine`
 - `makeID[]`:
   - `name`, `title`, `existingIDs` (string[]), `suffixes` (string[], consumed in order as deterministic `randomSuffix`), `expectedID`
 - `parseReminders[]`:
-  - `name`, `text` (full file text), `expectedIDs` (ordered array of IDs after due-date sorting)
+  - `name`, `text` (full file text, may contain leading UTF-8 BOM, `\r\n`, `\r`, `\n`), `expectedIDs` (ordered array of IDs after due-date sorting), `expectedDueRawByID?` (optional map of `id -> dueRaw`), `now?` (optional `yyyy-MM-dd HH:mm` string), `expectedDueIDs?` (optional list of IDs where `isDue == true` at `now`)
 
 ### `notes.json`
 Tests `NotesCodec.field(fromNotes:)` and `NotesCodec.notes(fromField:)`.
@@ -41,11 +49,13 @@ Tests `ReminderMeta.encodedField` (exact byte-for-byte JSON) and `ReminderMeta.d
 Canonical meta object shape used across fixtures:
 ```json
 {
-  "repeat": { "unit": "day|week|month|year|weekday", "every": 1 } | null,
+  "repeat": { "unit": "day|week|month|year|weekday", "every": 1, "weekend?": [5] } | null,
   "subtasks": [ { "id": "string", "title": "string", "done": false } ],
-  "completedAt": "yyyy-MM-dd HH:mm" | null
+  "completedAt": "yyyy-MM-dd HH:mm" | null,
+  "unknownFields?": { "futureKey": 1 }
 }
 ```
+(`weekend` is omitted or `null` when default `[6, 7]` or non-weekday; `unknownFields` is omitted or `null` when empty.)
 
 - `encode[]`: `{ name, meta, expectedField }`
 - `decode[]`: `{ name, field, expectedMeta, expectedReencoded }`
@@ -56,12 +66,13 @@ Tests `RepeatRule.nextDue(after:now:calendar:)` and `RepeatRule.shortLabel`.
 - `nextDue[]`:
   - `name` (string)
   - `due` (string, `yyyy-MM-dd HH:mm` in `timeZone`)
-  - `rule` (`{ unit, every }`)
+  - `rule` (`{ unit, every, weekend? }`)
   - `now` (string, `yyyy-MM-dd HH:mm` in `timeZone`)
   - `timeZone` (IANA time zone identifier, e.g. `"Europe/Berlin"`, `"Asia/Tehran"`, `"UTC"`)
   - `expected` (string, `yyyy-MM-dd HH:mm` in `timeZone`)
+  - `expectedEpoch` (optional int): exact Unix timestamp in seconds (used for DST gap/overlap assertions)
 - `shortLabel[]`:
-  - `name`, `rule` (`{ unit, every }`), `expected` (string)
+  - `name`, `rule` (`{ unit, every, weekend? }`), `expected` (string)
 
 ### `completion.json`
 Tests Mark Done semantics (`ReminderTSVLine.advancedForCompletion` + `CompletedLog.entry`).
@@ -103,7 +114,7 @@ Tests `mergeReminderTexts(folder:device:)`, `sameReminders(_:_:)`, and file-leve
 - `replace[]`: `{ name, text, id, line, expectedText }` (`expectedText` is `null` when not found)
 
 ### `notified.json`
-Tests `notified` file matching, ownership, appending, and clearing (`NotifiedEntries` & `ReminderStore` in `WorkReminders.swift`).
+Tests Mac-only `notified` file matching, ownership, appending, and clearing (`NotifiedEntries` & `ReminderStore` in `WorkReminders.swift`). Other platforms keep per-device notified state locally and must neither read nor write `notified`.
 
 - `matches[]`: `{ name, fileText, id, due, expected }`
 - `belongsTo[]`: `{ name, line, id, expected }`

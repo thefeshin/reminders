@@ -209,7 +209,10 @@ final class RemindersViewModel: ObservableObject {
 
     // MARK: - CRUD Mutations
 
-    private static func buildMeta(from draft: ReminderDraftInput) -> ReminderMeta {
+    private static func buildMeta(
+        from draft: ReminderDraftInput,
+        preserving unknownFields: [String: MetaJSONValue] = [:]
+    ) -> ReminderMeta {
         let effectiveRepeat: RepeatRule?
         if case .date = draft.due {
             effectiveRepeat = draft.repeatRule
@@ -232,7 +235,11 @@ final class RemindersViewModel: ObservableObject {
             cleanSubtasks.append(Subtask(id: finalID, title: cleanTitle, done: subtask.done))
         }
 
-        return ReminderMeta(repeatRule: effectiveRepeat, subtasks: cleanSubtasks)
+        return ReminderMeta(
+            repeatRule: effectiveRepeat,
+            subtasks: cleanSubtasks,
+            unknownFields: unknownFields
+        )
     }
 
     func add(_ draft: ReminderDraftInput) {
@@ -311,15 +318,36 @@ final class RemindersViewModel: ObservableObject {
         let cleanTitle = ReminderLine.sanitizeField(draft.title)
         guard !cleanTitle.isEmpty else { return }
 
-        let meta = Self.buildMeta(from: draft)
+        let meta = Self.buildMeta(from: draft, preserving: reminder.meta.unknownFields)
         let line: String
         switch draft.due {
         case .date(let date):
-            line = ReminderLine.make(id: reminder.id, due: date, title: cleanTitle, notes: draft.notes, meta: meta)
+            line = ReminderLine.make(
+                id: reminder.id,
+                due: date,
+                title: cleanTitle,
+                notes: draft.notes,
+                meta: meta,
+                extraColumns: reminder.extraColumns
+            )
         case .undated:
-            line = ReminderLine.make(id: reminder.id, due: nil, title: cleanTitle, notes: draft.notes, meta: meta)
+            line = ReminderLine.make(
+                id: reminder.id,
+                due: nil,
+                title: cleanTitle,
+                notes: draft.notes,
+                meta: meta,
+                extraColumns: reminder.extraColumns
+            )
         case .keepRaw(let raw):
-            line = ReminderLine.make(id: reminder.id, dueRaw: raw, title: cleanTitle, notes: draft.notes, meta: meta)
+            line = ReminderLine.make(
+                id: reminder.id,
+                dueRaw: raw,
+                title: cleanTitle,
+                notes: draft.notes,
+                meta: meta,
+                extraColumns: reminder.extraColumns
+            )
         }
         guard let optimistic = ReminderParser.parseReminders(from: line + "\n").first else { return }
 
@@ -385,7 +413,8 @@ final class RemindersViewModel: ObservableObject {
 
         var updatedSubtasks = current.subtasks
         updatedSubtasks[subIndex].done = done
-        let updatedMeta = ReminderMeta(repeatRule: current.repeatRule, subtasks: updatedSubtasks)
+        var updatedMeta = current.meta
+        updatedMeta.subtasks = updatedSubtasks
         let optimistic = Reminder(
             id: current.id,
             dueRaw: current.dueRaw,
@@ -393,7 +422,8 @@ final class RemindersViewModel: ObservableObject {
             title: current.title,
             details: current.details,
             notes: current.notes,
-            meta: updatedMeta
+            meta: updatedMeta,
+            extraColumns: current.extraColumns
         )
 
         let previousReminder = current
@@ -503,7 +533,8 @@ final class RemindersViewModel: ObservableObject {
             due: reminder.dueRaw,
             title: reminder.title,
             notesField: NotesCodec.field(fromNotes: reminder.notes),
-            meta: reminder.meta
+            meta: reminder.meta,
+            extraColumns: reminder.extraColumns
         )
         let optimisticSnapshot = CompletedLog.entry(for: currentTSV, completedAt: completeNow)
         let optimisticCompletedEntry = CompletedEntry(
@@ -754,7 +785,8 @@ final class RemindersViewModel: ObservableObject {
             due: reminder.dueRaw,
             title: reminder.title,
             notesField: NotesCodec.field(fromNotes: reminder.notes),
-            meta: reminder.meta
+            meta: reminder.meta,
+            extraColumns: reminder.extraColumns
         )
         guard let advanced = currentTSV.advancedForCompletion(now: advanceNow),
               let optimistic = ReminderParser.parseReminders(from: advanced.line.text + "\n").first else {

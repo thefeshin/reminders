@@ -94,6 +94,7 @@ struct ContentView: View {
             ReminderComposerView(
                 mode: mode,
                 now: model.now,
+                weekendDays: settings.weekendDays,
                 onSave: { draft in
                     switch mode {
                     case .new:

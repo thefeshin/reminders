@@ -55,6 +55,13 @@
       "now": "2026-12-28 10:00",
       "expectedActiveLine": null,
       "expectedCompletedLine": "odd-repeat-2\tnext quarter\tFree text with repeat\t\t{\"completedAt\":\"2026-12-28 10:00\"}"
+    },
+    {
+      "name": "repeating-weekday-weekend-5-preserves-unknown-meta-and-extra-columns",
+      "line": "ops-fa\t2026-12-24 09:00\tTehran standup\tNote\t{\"futureFlag\":true,\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]},\"subtasks\":[{\"done\":true,\"id\":\"st0001\",\"title\":\"Sync\"}]}\tcol6",
+      "now": "2026-12-24 09:15",
+      "expectedActiveLine": "ops-fa\t2026-12-26 09:00\tTehran standup\tNote\t{\"futureFlag\":true,\"repeat\":{\"every\":1,\"unit\":\"weekday\",\"weekend\":[5]},\"subtasks\":[{\"done\":false,\"id\":\"st0001\",\"title\":\"Sync\"}]}\tcol6",
+      "expectedCompletedLine": "ops-fa\t2026-12-24 09:00\tTehran standup\tNote\t{\"completedAt\":\"2026-12-24 09:15\",\"futureFlag\":true,\"subtasks\":[{\"done\":true,\"id\":\"st0001\",\"title\":\"Sync\"}]}\tcol6"
     }
   ]
 }
