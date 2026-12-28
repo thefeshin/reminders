@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Reminders" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wr_canvas</item>
+    </style>
+    <color name="wr_canvas">#0E1220</color>
+</resources>

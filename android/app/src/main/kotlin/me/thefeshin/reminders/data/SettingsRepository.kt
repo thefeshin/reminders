@@ -1,0 +1,102 @@
+package me.thefeshin.reminders.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import me.thefeshin.reminders.core.RepeatRule
+
+interface SettingsRepository {
+    val settings: Flow<AppSettings>
+
+    suspend fun setAppearance(appearance: AppAppearance)
+    suspend fun setWeekendDays(days: List<Int>)
+    suspend fun setSwipeEnabled(enabled: Boolean)
+    suspend fun setSwipeLeftAction(action: SwipeAction)
+    suspend fun setSwipeRightAction(action: SwipeAction)
+    suspend fun setKeepCompleted(keep: Boolean)
+}
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "reminders_settings")
+
+class DataStoreSettingsRepository(
+    private val dataStore: DataStore<Preferences>,
+    private val defaultWeekendProvider: () -> List<Int> = { WeekendLocaleHelper.systemDefault() }
+) : SettingsRepository {
+
+    constructor(context: Context) : this(context.applicationContext.settingsDataStore)
+
+    private object Keys {
+        val APPEARANCE = stringPreferencesKey("settings.appearance")
+        val WEEKEND_DAYS = stringPreferencesKey("settings.weekendDays")
+        val SWIPE_ENABLED = booleanPreferencesKey("settings.swipeEnabled")
+        val SWIPE_LEFT = stringPreferencesKey("settings.swipeLeftAction")
+        val SWIPE_RIGHT = stringPreferencesKey("settings.swipeRightAction")
+        val KEEP_COMPLETED = booleanPreferencesKey("settings.keepCompleted")
+    }
+
+    private val initialWeekend: List<Int> by lazy {
+        sanitizeWeekendOrDefault(defaultWeekendProvider())
+    }
+
+    override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
+        val appearance = AppAppearance.fromWireValue(prefs[Keys.APPEARANCE]) ?: AppAppearance.SYSTEM
+        val weekendDays = parseStoredWeekend(prefs[Keys.WEEKEND_DAYS]) ?: initialWeekend
+        val swipeEnabled = prefs[Keys.SWIPE_ENABLED] ?: true
+        val swipeLeft = SwipeAction.fromWireValue(prefs[Keys.SWIPE_LEFT]) ?: SwipeAction.DELETE
+        val swipeRight = SwipeAction.fromWireValue(prefs[Keys.SWIPE_RIGHT]) ?: SwipeAction.MARK_DONE
+        val keepCompleted = prefs[Keys.KEEP_COMPLETED] ?: false
+        AppSettings(
+            appearance = appearance,
+            weekendDays = weekendDays,
+            swipeEnabled = swipeEnabled,
+            swipeLeftAction = swipeLeft,
+            swipeRightAction = swipeRight,
+            keepCompleted = keepCompleted
+        )
+    }
+
+    override suspend fun setAppearance(appearance: AppAppearance) {
+        dataStore.edit { it[Keys.APPEARANCE] = appearance.wireValue }
+    }
+
+    override suspend fun setWeekendDays(days: List<Int>) {
+        val clean = sanitizeWeekendOrDefault(days)
+        dataStore.edit { it[Keys.WEEKEND_DAYS] = clean.joinToString(",") }
+    }
+
+    override suspend fun setSwipeEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SWIPE_ENABLED] = enabled }
+    }
+
+    override suspend fun setSwipeLeftAction(action: SwipeAction) {
+        dataStore.edit { it[Keys.SWIPE_LEFT] = action.wireValue }
+    }
+
+    override suspend fun setSwipeRightAction(action: SwipeAction) {
+        dataStore.edit { it[Keys.SWIPE_RIGHT] = action.wireValue }
+    }
+
+    override suspend fun setKeepCompleted(keep: Boolean) {
+        dataStore.edit { it[Keys.KEEP_COMPLETED] = keep }
+    }
+
+    private fun parseStoredWeekend(raw: String?): List<Int>? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = raw.split(',').mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 1..7 }
+            .distinct()
+            .sorted()
+        return if (parsed.size in 1..6) parsed else null
+    }
+
+    private fun sanitizeWeekendOrDefault(days: List<Int>): List<Int> {
+        val clean = days.filter { it in 1..7 }.distinct().sorted()
+        return if (clean.size in 1..6) clean else RepeatRule.DEFAULT_WEEKEND
+    }
+}
