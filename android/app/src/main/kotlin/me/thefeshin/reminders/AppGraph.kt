@@ -64,7 +64,7 @@ class AppGraph private constructor(private val appContext: Context) {
                 val raw = config.treeUri
                 if (raw.isNullOrBlank()) {
                     LocalAppBackend(directory = appContext.filesDir)
-                } else if (raw.startsWith("file://")) {
+                } else if (BuildConfig.DEBUG && raw.startsWith("file://")) {
                     // Debug-only direct folder path support for automated tests/screenshots.
                     val dir = File(Uri.parse(raw).path ?: "")
                     LocalAppBackend(

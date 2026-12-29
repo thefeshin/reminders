@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                     debugConfig = debugConfig,
                     syncWorkScheduler = appGraph.syncWorkScheduler,
                     ensureBackendInitialized = appGraph::ensureBackendInitialized,
-                    directFolderConnector = appGraph::buildDirectFolderBackend
+                    directFolderConnector = if (BuildConfig.DEBUG) appGraph::buildDirectFolderBackend else null
                 )
             )
             val focusFromIntent by pendingFocusReminderId.collectAsStateWithLifecycle()
