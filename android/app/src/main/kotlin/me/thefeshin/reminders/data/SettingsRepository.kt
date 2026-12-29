@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.map
 import me.thefeshin.reminders.alerts.AlertSound
 import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.RepeatRule
+import me.thefeshin.reminders.sync.SyncFolderConfig
+import me.thefeshin.reminders.sync.SyncProviderKind
 
 interface SettingsRepository {
     val settings: Flow<AppSettings>
@@ -26,6 +28,7 @@ interface SettingsRepository {
     suspend fun setAlertSound(sound: AlertSound)
     suspend fun setRingWhenSilent(enabled: Boolean)
     suspend fun setNotificationsPrompted(prompted: Boolean)
+    suspend fun setSyncFolder(config: SyncFolderConfig)
 }
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "reminders_settings")
@@ -48,6 +51,9 @@ class DataStoreSettingsRepository(
         val ALERT_SOUND = stringPreferencesKey("settings.alertSound")
         val RING_WHEN_SILENT = booleanPreferencesKey("settings.ringWhenSilent")
         val NOTIFICATIONS_PROMPTED = booleanPreferencesKey("settings.notificationsPrompted")
+        val SYNC_PROVIDER = stringPreferencesKey("settings.syncProvider")
+        val SYNC_TREE_URI = stringPreferencesKey("settings.syncTreeUri")
+        val SYNC_FOLDER_NAME = stringPreferencesKey("settings.syncFolderName")
     }
 
     private val initialWeekend: List<Int> by lazy {
@@ -65,6 +71,18 @@ class DataStoreSettingsRepository(
         val alertSound = AlertSound.fromWireValue(prefs[Keys.ALERT_SOUND]) ?: AlertSound.SYSTEM_DEFAULT
         val ringWhenSilent = prefs[Keys.RING_WHEN_SILENT] ?: false
         val notificationsPrompted = prefs[Keys.NOTIFICATIONS_PROMPTED] ?: false
+        val syncProvider = SyncProviderKind.fromWireValue(prefs[Keys.SYNC_PROVIDER]) ?: SyncProviderKind.LOCAL
+        val syncTreeUri = prefs[Keys.SYNC_TREE_URI]?.takeIf { it.isNotBlank() }
+        val syncFolderName = prefs[Keys.SYNC_FOLDER_NAME]?.takeIf { it.isNotBlank() }
+        val syncFolder = if (syncProvider == SyncProviderKind.LOCAL || syncTreeUri == null) {
+            SyncFolderConfig()
+        } else {
+            SyncFolderConfig(
+                providerKind = syncProvider,
+                treeUri = syncTreeUri,
+                folderName = syncFolderName
+            )
+        }
         AppSettings(
             appearance = appearance,
             weekendDays = weekendDays,
@@ -75,7 +93,8 @@ class DataStoreSettingsRepository(
             alertStyle = alertStyle,
             alertSound = alertSound,
             ringWhenSilent = ringWhenSilent,
-            notificationsPrompted = notificationsPrompted
+            notificationsPrompted = notificationsPrompted,
+            syncFolder = syncFolder
         )
     }
 
@@ -118,6 +137,20 @@ class DataStoreSettingsRepository(
 
     override suspend fun setNotificationsPrompted(prompted: Boolean) {
         dataStore.edit { it[Keys.NOTIFICATIONS_PROMPTED] = prompted }
+    }
+
+    override suspend fun setSyncFolder(config: SyncFolderConfig) {
+        dataStore.edit { prefs ->
+            if (config.isLocal) {
+                prefs.remove(Keys.SYNC_PROVIDER)
+                prefs.remove(Keys.SYNC_TREE_URI)
+                prefs.remove(Keys.SYNC_FOLDER_NAME)
+            } else {
+                prefs[Keys.SYNC_PROVIDER] = config.providerKind.wireValue
+                config.treeUri?.let { prefs[Keys.SYNC_TREE_URI] = it } ?: prefs.remove(Keys.SYNC_TREE_URI)
+                config.folderName?.let { prefs[Keys.SYNC_FOLDER_NAME] = it } ?: prefs.remove(Keys.SYNC_FOLDER_NAME)
+            }
+        }
     }
 
     private fun parseStoredWeekend(raw: String?): List<Int>? {

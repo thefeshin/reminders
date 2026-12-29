@@ -32,7 +32,10 @@ data class DebugLaunchConfig(
     val skipNotificationPrompt: Boolean = false,
     val alertStyleOverride: AlertStyle? = null,
     val alertSoundOverride: AlertSound? = null,
-    val ringWhenSilentOverride: Boolean? = null
+    val ringWhenSilentOverride: Boolean? = null,
+    val connectFolderPath: String? = null,
+    val forgetSyncFolder: Boolean = false,
+    val simulateSyncFooter: String? = null
 ) {
     companion object {
         val EMPTY = DebugLaunchConfig()
@@ -68,7 +71,10 @@ data class DebugLaunchConfig(
                 skipNotificationPrompt = extras.getBoolean("skip_notification_prompt", false),
                 alertStyleOverride = AlertStyle.fromWireValue(extras.getString("alert_style")),
                 alertSoundOverride = AlertSound.fromWireValue(extras.getString("alert_sound")),
-                ringWhenSilentOverride = ringOverride
+                ringWhenSilentOverride = ringOverride,
+                connectFolderPath = extras.getString("connect_folder")?.takeIf { it.isNotBlank() },
+                forgetSyncFolder = extras.getBoolean("forget_sync_folder", false),
+                simulateSyncFooter = extras.getString("simulate_sync_footer")?.takeIf { it.isNotBlank() }
             )
         }
     }

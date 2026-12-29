@@ -19,12 +19,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -80,9 +86,13 @@ import me.thefeshin.reminders.data.AppAppearance
 import me.thefeshin.reminders.data.AppSettings
 import me.thefeshin.reminders.data.SwipeAction
 import me.thefeshin.reminders.data.WeekendLocaleHelper
+import me.thefeshin.reminders.model.ReminderFormat
+import me.thefeshin.reminders.sync.SyncState
+import me.thefeshin.reminders.sync.SyncStatus
 import me.thefeshin.reminders.ui.theme.WrCard
 import me.thefeshin.reminders.ui.theme.WrExtendedColors
 import me.thefeshin.reminders.ui.theme.WrTheme
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +100,11 @@ fun SettingsScreen(
     settings: AppSettings,
     alertCapabilities: AlertCapabilities,
     completedCount: Int,
+    syncState: SyncState = SyncState(),
     onBack: () -> Unit,
+    onChooseFolder: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onStopSyncing: () -> Unit = {},
     onSelectAppearance: (AppAppearance) -> Unit,
     onToggleWeekendDay: (Int) -> Unit,
     onSetSwipeEnabled: (Boolean) -> Unit,
@@ -105,12 +119,14 @@ fun SettingsScreen(
     onOpenFullScreenIntentSettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onClearCompleted: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    zone: ZoneId = ZoneId.systemDefault()
 ) {
     val colors = WrTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showStopSyncingConfirm by remember { mutableStateOf(false) }
     var testAlertFeedback by remember { mutableStateOf<String?>(null) }
     var testFeedbackJob by remember { mutableStateOf<Job?>(null) }
 
@@ -160,6 +176,243 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            // SYNC
+            SettingsSection(
+                title = "SYNC",
+                footer = "Android’s folder picker works for folders on this phone and apps like Nextcloud or Syncthing, but can’t open Google Drive or OneDrive folders. Dedicated OneDrive and Google Drive sync are coming next."
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WrCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (syncState.isLocal) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Smartphone,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Stored on this phone",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.ink
+                                        )
+                                        Text(
+                                            text = "Reminders stay only on this device",
+                                            fontSize = 13.sp,
+                                            color = colors.muted
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 18.dp),
+                                    thickness = 1.dp,
+                                    color = colors.hairline
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clickable(onClick = onChooseFolder)
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Choose a folder…",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accent,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = colors.muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            } else {
+                                val folderLabel = syncState.folderName ?: "Selected Folder"
+                                val (statusText, statusColor) = when (val st = syncState.status) {
+                                    is SyncStatus.Synced ->
+                                        "Synced · ${ReminderFormat.clock(st.lastSyncedAt, zone)}" to colors.muted
+                                    is SyncStatus.Syncing ->
+                                        "Syncing…" to colors.muted
+                                    is SyncStatus.PendingOffline ->
+                                        "Changes saved on this phone, waiting to sync" to colors.soon
+                                    is SyncStatus.Offline ->
+                                        "Folder unavailable. Showing saved copy." to colors.soon
+                                    is SyncStatus.Error ->
+                                        st.message to colors.overdue
+                                    SyncStatus.LocalOnly ->
+                                        "Stored on this phone" to colors.muted
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Synced with “$folderLabel”",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.ink
+                                        )
+                                        Text(
+                                            text = statusText,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = statusColor
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 18.dp),
+                                    thickness = 1.dp,
+                                    color = colors.hairline
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .clickable(onClick = onSyncNow)
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Sync,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Sync now",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.accent,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 18.dp),
+                                    thickness = 1.dp,
+                                    color = colors.hairline
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .clickable(onClick = onChooseFolder)
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = null,
+                                        tint = colors.muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Choose another folder…",
+                                        fontSize = 16.sp,
+                                        color = colors.ink,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = colors.muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 18.dp),
+                                    thickness = 1.dp,
+                                    color = colors.hairline
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                        .clickable { showStopSyncingConfirm = true }
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FolderOff,
+                                        contentDescription = null,
+                                        tint = colors.overdue,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Stop syncing",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.overdue,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Coming-soon cloud providers (disabled rows)
+                    WrCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ComingSoonProviderRow(label = "OneDrive — coming soon")
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 18.dp),
+                                thickness = 1.dp,
+                                color = colors.hairline
+                            )
+                            ComingSoonProviderRow(label = "Google Drive — coming soon")
+                        }
+                    }
+                }
+            }
+
             // APPEARANCE
             SettingsSection(title = "APPEARANCE") {
                 WrCard(modifier = Modifier.fillMaxWidth()) {
@@ -608,6 +861,42 @@ fun SettingsScreen(
         }
     }
 
+    if (showStopSyncingConfirm) {
+        val folderName = syncState.folderName ?: "folder"
+        AlertDialog(
+            onDismissRequest = { showStopSyncingConfirm = false },
+            containerColor = colors.card,
+            title = {
+                Text(
+                    text = "Stop syncing with “$folderName”?",
+                    color = colors.ink,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text(
+                    text = "Your reminders stay on this phone. The folder isn’t changed.",
+                    color = colors.muted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showStopSyncingConfirm = false
+                        onStopSyncing()
+                    }
+                ) {
+                    Text("Stop Syncing", color = colors.overdue, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopSyncingConfirm = false }) {
+                    Text("Cancel", color = colors.muted)
+                }
+            }
+        )
+    }
+
     if (showClearConfirm) {
         val title = if (completedCount == 1) {
             "Clear 1 completed reminder?"
@@ -639,6 +928,33 @@ fun SettingsScreen(
                     Text("Cancel", color = colors.muted)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun ComingSoonProviderRow(label: String) {
+    val colors = WrTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .alpha(0.5f)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Cloud,
+            contentDescription = null,
+            tint = colors.muted,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            color = colors.muted,
+            modifier = Modifier.weight(1f)
         )
     }
 }

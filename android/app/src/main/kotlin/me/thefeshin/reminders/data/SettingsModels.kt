@@ -5,6 +5,7 @@ import me.thefeshin.reminders.alerts.AlertSound
 import me.thefeshin.reminders.alerts.AlertStyle
 import me.thefeshin.reminders.core.RepeatRule
 import me.thefeshin.reminders.core.RepeatUnit
+import me.thefeshin.reminders.sync.SyncFolderConfig
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
@@ -43,7 +44,8 @@ data class AppSettings(
     val alertStyle: AlertStyle = AlertStyle.SOUND_AND_VIBRATION,
     val alertSound: AlertSound = AlertSound.SYSTEM_DEFAULT,
     val ringWhenSilent: Boolean = false,
-    val notificationsPrompted: Boolean = false
+    val notificationsPrompted: Boolean = false,
+    val syncFolder: SyncFolderConfig = SyncFolderConfig()
 ) {
     val alertProfile: AlertProfile
         get() = AlertProfile(

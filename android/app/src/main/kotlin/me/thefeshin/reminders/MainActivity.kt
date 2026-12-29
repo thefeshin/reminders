@@ -12,8 +12,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -25,8 +33,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -35,11 +45,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import me.thefeshin.reminders.alerts.AlertIntents
 import me.thefeshin.reminders.alerts.AlertPermissionChecker
-import me.thefeshin.reminders.alerts.AndroidAlertScheduler
 import me.thefeshin.reminders.data.AppAppearance
-import me.thefeshin.reminders.data.DataStoreSettingsRepository
-import me.thefeshin.reminders.data.LocalReminderRepository
 import me.thefeshin.reminders.model.DebugLaunchConfig
+import me.thefeshin.reminders.sync.FolderMergeChoice
+import me.thefeshin.reminders.sync.PendingFolderMerge
 import me.thefeshin.reminders.ui.ActiveScreen
 import me.thefeshin.reminders.ui.ComposerMode
 import me.thefeshin.reminders.ui.RemindersViewModel
@@ -52,14 +61,7 @@ import me.thefeshin.reminders.ui.theme.WrTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val repository by lazy { LocalReminderRepository(directory = filesDir) }
-    private val settingsRepository by lazy { DataStoreSettingsRepository(applicationContext) }
-    private val alertScheduler by lazy {
-        AndroidAlertScheduler(
-            context = applicationContext,
-            settingsRepository = settingsRepository
-        )
-    }
+    private val appGraph by lazy { AppGraph.get(applicationContext) }
 
     private val pendingFocusReminderId = MutableStateFlow<String?>(null)
 
@@ -73,10 +75,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: RemindersViewModel = viewModel(
                 factory = RemindersViewModel.factory(
-                    repository = repository,
-                    settingsRepository = settingsRepository,
-                    alertScheduler = alertScheduler,
-                    debugConfig = debugConfig
+                    repository = appGraph.repository,
+                    settingsRepository = appGraph.settingsRepository,
+                    alertScheduler = appGraph.alertScheduler,
+                    debugConfig = debugConfig,
+                    syncWorkScheduler = appGraph.syncWorkScheduler,
+                    ensureBackendInitialized = appGraph::ensureBackendInitialized,
+                    directFolderConnector = appGraph::buildDirectFolderBackend
                 )
             )
             val focusFromIntent by pendingFocusReminderId.collectAsStateWithLifecycle()
@@ -87,6 +92,7 @@ class MainActivity : ComponentActivity() {
             }
 
             RemindersAppRoot(
+                appGraph = appGraph,
                 viewModel = vm,
                 onUpdateSystemBars = { isDark ->
                     enableEdgeToEdge(
@@ -118,6 +124,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RemindersAppRoot(
+    appGraph: AppGraph,
     viewModel: RemindersViewModel,
     onUpdateSystemBars: (Boolean) -> Unit
 ) {
@@ -139,6 +146,15 @@ private fun RemindersAppRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
         viewModel.updateAlertCapabilities(AlertPermissionChecker.check(context))
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            val (backend, config) = appGraph.buildSafBackend(treeUri)
+            viewModel.connectFolder(backend, config)
+        }
     }
 
     // Re-check capabilities (notifications, exact alarms, full-screen intent) and refresh data on resume.
@@ -184,6 +200,16 @@ private fun RemindersAppRoot(
             }
         }
 
+        LaunchedEffect(state.statusNotice) {
+            val notice = state.statusNotice ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(
+                message = notice,
+                withDismissAction = false,
+                duration = SnackbarDuration.Short
+            )
+            viewModel.consumeStatusNotice()
+        }
+
         val composerMode = state.composerMode
         if (composerMode != null) {
             BackHandler { viewModel.closeComposer() }
@@ -217,7 +243,12 @@ private fun RemindersAppRoot(
                         onToggleSubtask = viewModel::setSubtask,
                         onEdit = viewModel::openEditComposer,
                         onDelete = viewModel::delete,
-                        onConsumeFocusReminder = viewModel::consumeFocusReminder
+                        onConsumeFocusReminder = viewModel::consumeFocusReminder,
+                        onMergeConflicts = viewModel::mergeConflictCopies,
+                        onDismissConflicts = viewModel::dismissConflictBanner,
+                        onKeepLocalOverIncomplete = viewModel::keepLocalOverIncompleteRemote,
+                        onUseIncompleteRemote = viewModel::useIncompleteRemote,
+                        onRetrySync = { viewModel.refresh(userInitiated = true) }
                     )
                 }
 
@@ -243,7 +274,11 @@ private fun RemindersAppRoot(
                         settings = state.settings,
                         alertCapabilities = state.alertCapabilities,
                         completedCount = state.completed.size,
+                        syncState = state.syncState,
                         onBack = viewModel::closeSettings,
+                        onChooseFolder = { folderPickerLauncher.launch(null) },
+                        onSyncNow = { viewModel.refresh(userInitiated = true) },
+                        onStopSyncing = viewModel::stopSyncing,
                         onSelectAppearance = viewModel::setAppearance,
                         onToggleWeekendDay = viewModel::toggleWeekendDay,
                         onSetSwipeEnabled = viewModel::setSwipeEnabled,
@@ -322,6 +357,14 @@ private fun RemindersAppRoot(
             )
         }
 
+        state.pendingFolderMerge?.let { merge ->
+            FolderMergeDialog(
+                merge = merge,
+                onChoice = viewModel::resolvePendingFolderMerge,
+                onCancel = viewModel::cancelPendingFolderMerge
+            )
+        }
+
         state.errorMessage?.let { message ->
             AlertDialog(
                 onDismissRequest = viewModel::clearError,
@@ -336,4 +379,84 @@ private fun RemindersAppRoot(
             )
         }
     }
+}
+
+@Composable
+private fun FolderMergeDialog(
+    merge: PendingFolderMerge,
+    onChoice: (FolderMergeChoice) -> Unit,
+    onCancel: () -> Unit
+) {
+    val colors = WrTheme.colors
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = colors.card,
+        title = {
+            Text(
+                text = "“${merge.folderName}” already has reminders",
+                color = colors.ink,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "${merge.message} Any replaced file is backed up on this phone first.",
+                    color = colors.muted
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onChoice(FolderMergeChoice.MERGE) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent
+                        )
+                    ) {
+                        Text(
+                            text = "Merge (keep all ${merge.mergedCount})",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onChoice(FolderMergeChoice.USE_FOLDER) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.hairline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.raised,
+                            contentColor = colors.ink
+                        )
+                    ) {
+                        Text(
+                            text = "Use the Folder’s (${merge.folderCount})",
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onChoice(FolderMergeChoice.USE_DEVICE) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.hairline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.raised,
+                            contentColor = colors.overdue
+                        )
+                    ) {
+                        Text(
+                            text = "Use This Phone’s (${merge.deviceCount})",
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text("Cancel", color = colors.muted)
+            }
+        }
+    )
 }

@@ -2,9 +2,9 @@ package me.thefeshin.reminders.alerts
 
 import android.content.Context
 import kotlinx.coroutines.flow.first
+import me.thefeshin.reminders.AppGraph
 import me.thefeshin.reminders.core.Reminder
 import me.thefeshin.reminders.data.DataStoreSettingsRepository
-import me.thefeshin.reminders.data.LocalReminderRepository
 import me.thefeshin.reminders.data.ReminderRepository
 import me.thefeshin.reminders.data.SettingsRepository
 import me.thefeshin.reminders.model.ReminderFormat
@@ -21,29 +21,36 @@ object ReminderAlertActions {
     suspend fun markDone(
         context: Context,
         reminderId: String,
-        repository: ReminderRepository = LocalReminderRepository(context.applicationContext.filesDir),
-        settingsRepository: SettingsRepository = DataStoreSettingsRepository(context.applicationContext),
-        scheduler: AndroidAlertScheduler = AndroidAlertScheduler(context.applicationContext, settingsRepository),
+        repository: ReminderRepository? = null,
+        settingsRepository: SettingsRepository? = null,
+        scheduler: AndroidAlertScheduler? = null,
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault()
     ): List<Reminder> {
-        val settings = settingsRepository.settings.first()
+        val graph = AppGraph.get(context.applicationContext)
+        if (repository == null) {
+            graph.ensureBackendInitialized()
+        }
+        val activeRepo = repository ?: graph.repository
+        val activeSettingsRepo = settingsRepository ?: graph.settingsRepository
+        val activeScheduler = scheduler ?: graph.alertScheduler
+
+        val settings = activeSettingsRepo.settings.first()
         val updated = if (settings.keepCompleted) {
-            repository.completeKeeping(id = reminderId, now = now)?.reminders
-                ?: repository.loadReminders()
+            activeRepo.completeKeeping(id = reminderId, now = now)?.reminders
+                ?: activeRepo.loadCachedReminders()
         } else {
-            val current = repository.loadReminders().firstOrNull { it.id == reminderId }
+            val current = activeRepo.loadCachedReminders().firstOrNull { it.id == reminderId }
             if (current != null && current.repeatRule != null && current.dueDate != null) {
-                repository.mutateReminder(reminderId) { line ->
-                    line.advancedForCompletion(now = now, zone = zone)?.line
-                }?.reminders ?: repository.loadReminders()
+                activeRepo.advanceRepeating(id = reminderId, now = now, zone = zone)?.reminders
+                    ?: activeRepo.loadCachedReminders()
             } else {
-                repository.deleteReminder(reminderId)?.reminders
-                    ?: repository.loadReminders()
+                activeRepo.deleteReminder(reminderId)?.reminders
+                    ?: activeRepo.loadCachedReminders()
             }
         }
-        scheduler.clearNotifiedForReminder(reminderId)
-        scheduler.reconcile(reminders = updated, now = now, reportMissed = false)
+        activeScheduler.clearNotifiedForReminder(reminderId)
+        activeScheduler.reconcile(reminders = updated, now = now, reportMissed = false)
         return updated
     }
 
@@ -74,8 +81,9 @@ object ReminderAlertActions {
         zone: ZoneId = ZoneId.systemDefault()
     ) {
         val appContext = context.applicationContext
-        val repository = LocalReminderRepository(appContext.filesDir)
-        val settingsRepository = DataStoreSettingsRepository(appContext)
+        val graph = AppGraph.get(appContext)
+        graph.ensureBackendInitialized()
+        val settingsRepository = graph.settingsRepository
         val stateStore = LocalAlertStateStore(appContext)
         val scheduler = AndroidAlertScheduler(appContext, settingsRepository, stateStore)
 
@@ -83,7 +91,8 @@ object ReminderAlertActions {
             stateStore.removeSnoozeForReminder(reminderId)
         }
 
-        val reminders = repository.loadReminders()
+        // Alerts always operate from the local cache so they fire reliably offline.
+        val reminders = graph.repository.loadCachedReminders()
         val match = reminders.firstOrNull { it.id == reminderId && it.dueRaw == dueRaw } ?: return
 
         if (!isSnooze && stateStore.isNotified(match.id, match.dueRaw)) {
@@ -145,10 +154,9 @@ object ReminderAlertActions {
         now: Instant = Instant.now()
     ) {
         val appContext = context.applicationContext
-        val repository = LocalReminderRepository(appContext.filesDir)
-        val settingsRepository = DataStoreSettingsRepository(appContext)
-        val scheduler = AndroidAlertScheduler(appContext, settingsRepository)
-        val reminders = repository.loadReminders()
-        scheduler.reconcile(reminders = reminders, now = now, reportMissed = reportMissed)
+        val graph = AppGraph.get(appContext)
+        graph.ensureBackendInitialized()
+        val reminders = graph.repository.loadCachedReminders()
+        graph.alertScheduler.reconcile(reminders = reminders, now = now, reportMissed = reportMissed)
     }
 }

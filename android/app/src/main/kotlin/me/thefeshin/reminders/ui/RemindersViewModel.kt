@@ -35,6 +35,19 @@ import me.thefeshin.reminders.model.DebugLaunchConfig
 import me.thefeshin.reminders.model.ReminderFormat
 import me.thefeshin.reminders.model.ReminderSection
 import me.thefeshin.reminders.model.SwipeDemoSpec
+import me.thefeshin.reminders.sync.ConflictCopy
+import me.thefeshin.reminders.sync.ConflictTarget
+import me.thefeshin.reminders.sync.ConnectInspection
+import me.thefeshin.reminders.sync.FolderBackend
+import me.thefeshin.reminders.sync.FolderMergeChoice
+import me.thefeshin.reminders.sync.NoOpSyncWorkScheduler
+import me.thefeshin.reminders.sync.PendingFolderMerge
+import me.thefeshin.reminders.sync.SyncFolderConfig
+import me.thefeshin.reminders.sync.SyncProviderKind
+import me.thefeshin.reminders.sync.SyncState
+import me.thefeshin.reminders.sync.SyncStatus
+import me.thefeshin.reminders.sync.SyncWorkScheduler
+import me.thefeshin.reminders.sync.SyncingReminderRepository
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -104,6 +117,11 @@ data class RemindersUiState(
     val effectiveAppearance: AppAppearance = AppAppearance.SYSTEM,
     val effectiveKeepCompleted: Boolean = false,
     val storageDescriptor: StorageDescriptor = StorageDescriptor("Stored on this phone", true),
+    val syncState: SyncState = SyncState(),
+    val pendingFolderMerge: PendingFolderMerge? = null,
+    val isMergingConflicts: Boolean = false,
+    val dismissedConflictFiles: Set<String> = emptySet(),
+    val statusNotice: String? = null,
     val activeScreen: ActiveScreen = ActiveScreen.LIST,
     val composerMode: ComposerMode? = null,
     val composerInitialPreview: Boolean = false,
@@ -114,6 +132,9 @@ data class RemindersUiState(
     val alertCapabilities: AlertCapabilities = AlertCapabilities.ALL_GRANTED,
     val showNotificationRationale: Boolean = false
 ) {
+    val visibleConflictCopies: List<ConflictCopy>
+        get() = syncState.conflictCopies.filterNot { it.fileName in dismissedConflictFiles }
+
     fun sections(zone: ZoneId = ZoneId.systemDefault()): List<ReminderSection> =
         ReminderSection.group(reminders, now = now, zone = zone)
 }
@@ -125,13 +146,20 @@ class RemindersViewModel(
     private val debugConfig: DebugLaunchConfig = DebugLaunchConfig.EMPTY,
     private val clock: () -> Instant = Instant::now,
     private val zoneProvider: () -> ZoneId = ZoneId::systemDefault,
-    private val completionDelayMs: Long = 450L
+    private val completionDelayMs: Long = 450L,
+    private val syncWorkScheduler: SyncWorkScheduler = NoOpSyncWorkScheduler,
+    private val ensureBackendInitialized: (suspend () -> Unit)? = null,
+    private val directFolderConnector: ((File) -> Pair<FolderBackend, SyncFolderConfig>)? = null
 ) : ViewModel() {
+
+    private val syncingRepository: SyncingReminderRepository? = repository as? SyncingReminderRepository
+    private var pendingCandidate: Pair<FolderBackend, SyncFolderConfig>? = null
 
     private val _uiState = MutableStateFlow(
         RemindersUiState(
             now = currentNow(),
             storageDescriptor = repository.storageDescriptor,
+            syncState = syncingRepository?.syncState?.value ?: SyncState(),
             effectiveAppearance = debugConfig.appearanceOverride ?: AppAppearance.SYSTEM,
             effectiveKeepCompleted = debugConfig.forceKeepCompleted,
             composerInitialPreview = debugConfig.notesPreview,
@@ -147,10 +175,76 @@ class RemindersViewModel(
 
     init {
         observeSettings()
+        observeSyncState()
         loadInitial()
     }
 
     private fun currentNow(): Instant = debugConfig.nowOverride ?: clock()
+
+    private fun observeSyncState() {
+        val syncRepo = syncingRepository ?: return
+        viewModelScope.launch {
+            syncRepo.syncState.collect { raw ->
+                val effective = applyDebugSyncOverride(raw)
+                _uiState.update { state ->
+                    state.copy(
+                        syncState = effective,
+                        storageDescriptor = repository.storageDescriptor
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyDebugSyncOverride(raw: SyncState): SyncState {
+        val mode = debugConfig.simulateSyncFooter?.lowercase() ?: return raw
+        val now = currentNow()
+        val folderName = raw.folderName ?: "WorkReminders"
+        return when (mode) {
+            "synced" -> SyncState(
+                providerKind = SyncProviderKind.DEVICE_FOLDER,
+                folderName = folderName,
+                status = SyncStatus.Synced(now),
+                conflictCopies = raw.conflictCopies
+            )
+            "pending" -> SyncState(
+                providerKind = SyncProviderKind.DEVICE_FOLDER,
+                folderName = folderName,
+                status = SyncStatus.PendingOffline(
+                    pendingCount = 2,
+                    lastSyncedAt = now.minusSeconds(600),
+                    message = "Folder unavailable"
+                ),
+                conflictCopies = raw.conflictCopies
+            )
+            "offline" -> SyncState(
+                providerKind = SyncProviderKind.DEVICE_FOLDER,
+                folderName = folderName,
+                status = SyncStatus.Offline(
+                    lastSyncedAt = now.minusSeconds(600),
+                    message = "Folder unavailable"
+                ),
+                conflictCopies = raw.conflictCopies
+            )
+            "error" -> SyncState(
+                providerKind = SyncProviderKind.DEVICE_FOLDER,
+                folderName = folderName,
+                status = SyncStatus.Error(
+                    message = "Access to “$folderName” was lost. Reconnect the folder in Settings.",
+                    pendingCount = 0,
+                    isPermissionRevoked = true
+                ),
+                conflictCopies = raw.conflictCopies
+            )
+            "conflict" -> SyncState(
+                providerKind = SyncProviderKind.DEVICE_FOLDER,
+                folderName = folderName,
+                status = SyncStatus.Synced(now),
+                conflictCopies = listOf(ConflictCopy("reminders (1).tsv", ConflictTarget.REMINDERS))
+            )
+            else -> raw
+        }
+    }
 
     private fun observeSettings() {
         viewModelScope.launch {
@@ -182,6 +276,12 @@ class RemindersViewModel(
     private fun loadInitial() {
         viewModelScope.launch {
             try {
+                if (debugConfig.forgetSyncFolder) {
+                    settingsRepository.setSyncFolder(SyncFolderConfig())
+                    syncingRepository?.stopSyncing()
+                    syncWorkScheduler.updateSchedule(SyncProviderKind.LOCAL)
+                }
+                ensureBackendInitialized?.invoke()
                 if (debugConfig.alertStyleOverride != null) {
                     settingsRepository.setAlertStyle(debugConfig.alertStyleOverride)
                 }
@@ -197,8 +297,12 @@ class RemindersViewModel(
                         completedFile = debugConfig.seedCompletedTsvPath?.let(::File)
                     )
                 }
-                val loadedReminders = repository.loadReminders()
-                val loadedCompleted = repository.loadCompleted()
+                val (loadedReminders, loadedCompleted) = if (syncingRepository != null) {
+                    val synced = syncingRepository.sync()
+                    synced.reminders to synced.completed
+                } else {
+                    repository.loadReminders() to repository.loadCompleted()
+                }
                 val now = currentNow()
 
                 val initialExpanded = computeInitialExpandedIds(loadedReminders, now)
@@ -217,6 +321,8 @@ class RemindersViewModel(
                         completed = loadedCompleted,
                         now = now,
                         expandedIds = expanded,
+                        storageDescriptor = repository.storageDescriptor,
+                        syncState = applyDebugSyncOverride(syncingRepository?.syncState?.value ?: state.syncState),
                         errorMessage = null
                     )
                 }
@@ -278,6 +384,13 @@ class RemindersViewModel(
                 }
             }
         }
+
+        val connectPath = debugConfig.connectFolderPath
+        val connector = directFolderConnector
+        if (connectPath != null && connector != null) {
+            val (backend, config) = connector(File(connectPath))
+            connectFolder(backend, config)
+        }
     }
 
     fun refresh(userInitiated: Boolean = true) {
@@ -286,8 +399,12 @@ class RemindersViewModel(
                 _uiState.update { it.copy(isRefreshing = true) }
             }
             try {
-                val loadedReminders = repository.loadReminders()
-                val loadedCompleted = repository.loadCompleted()
+                val (loadedReminders, loadedCompleted) = if (syncingRepository != null) {
+                    val synced = syncingRepository.sync()
+                    synced.reminders to synced.completed
+                } else {
+                    repository.loadReminders() to repository.loadCompleted()
+                }
                 val now = currentNow()
                 val validIds = loadedReminders.mapTo(mutableSetOf()) { it.id }
                 _uiState.update { state ->
@@ -298,6 +415,7 @@ class RemindersViewModel(
                         completed = loadedCompleted,
                         now = now,
                         expandedIds = state.expandedIds.intersect(validIds),
+                        storageDescriptor = repository.storageDescriptor,
                         errorMessage = null
                     )
                 }
@@ -312,6 +430,232 @@ class RemindersViewModel(
                 }
             }
         }
+    }
+
+    // MARK: - Folder Sync Actions
+
+    fun connectFolder(backend: FolderBackend, config: SyncFolderConfig) {
+        val syncRepo = syncingRepository ?: return
+        viewModelScope.launch {
+            try {
+                when (val inspection = syncRepo.inspectAndConnect(backend)) {
+                    is ConnectInspection.ConnectedDirectly -> {
+                        pendingCandidate = null
+                        settingsRepository.setSyncFolder(config)
+                        syncWorkScheduler.updateSchedule(config.providerKind)
+                        val synced = syncRepo.sync()
+                        val now = currentNow()
+                        _uiState.update { state ->
+                            state.copy(
+                                pendingFolderMerge = null,
+                                reminders = synced.reminders,
+                                completed = synced.completed,
+                                now = now,
+                                storageDescriptor = repository.storageDescriptor,
+                                dismissedConflictFiles = emptySet(),
+                                statusNotice = "Synced with “${backend.displayName}”",
+                                errorMessage = null
+                            )
+                        }
+                        alertScheduler.reconcile(synced.reminders, now)
+                    }
+
+                    is ConnectInspection.NeedsMergeDecision -> {
+                        pendingCandidate = backend to config
+                        _uiState.update { it.copy(pendingFolderMerge = inspection.pending) }
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = e.message ?: "Could not connect to folder.")
+                }
+            }
+        }
+    }
+
+    fun resolvePendingFolderMerge(choice: FolderMergeChoice) {
+        val syncRepo = syncingRepository ?: return
+        val pending = _uiState.value.pendingFolderMerge ?: return
+        val (candidate, config) = pendingCandidate ?: return
+        pendingCandidate = null
+        _uiState.update { it.copy(pendingFolderMerge = null) }
+
+        viewModelScope.launch {
+            try {
+                val result = syncRepo.resolvePendingMerge(
+                    candidate = candidate,
+                    pending = pending,
+                    choice = choice
+                )
+                settingsRepository.setSyncFolder(config)
+                syncWorkScheduler.updateSchedule(config.providerKind)
+                val now = currentNow()
+                _uiState.update { state ->
+                    state.copy(
+                        reminders = result.reminders,
+                        completed = result.completed,
+                        now = now,
+                        storageDescriptor = repository.storageDescriptor,
+                        dismissedConflictFiles = emptySet(),
+                        statusNotice = "Synced with “${candidate.displayName}”",
+                        errorMessage = null
+                    )
+                }
+                alertScheduler.reconcile(result.reminders, now)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = e.message ?: "Could not combine reminders.")
+                }
+            }
+        }
+    }
+
+    fun cancelPendingFolderMerge() {
+        pendingCandidate = null
+        _uiState.update { it.copy(pendingFolderMerge = null) }
+    }
+
+    fun stopSyncing() {
+        val syncRepo = syncingRepository ?: return
+        viewModelScope.launch {
+            try {
+                val result = syncRepo.stopSyncing()
+                settingsRepository.setSyncFolder(SyncFolderConfig())
+                syncWorkScheduler.updateSchedule(SyncProviderKind.LOCAL)
+                val now = currentNow()
+                _uiState.update { state ->
+                    state.copy(
+                        reminders = result.reminders,
+                        completed = result.completed,
+                        now = now,
+                        storageDescriptor = repository.storageDescriptor,
+                        dismissedConflictFiles = emptySet(),
+                        statusNotice = "Stopped syncing. Reminders kept on this phone.",
+                        errorMessage = null
+                    )
+                }
+                alertScheduler.reconcile(result.reminders, now)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = e.message ?: "Could not stop syncing.")
+                }
+            }
+        }
+    }
+
+    fun mergeConflictCopies() {
+        val syncRepo = syncingRepository ?: return
+        if (_uiState.value.isMergingConflicts) return
+        _uiState.update { it.copy(isMergingConflicts = true) }
+
+        viewModelScope.launch {
+            try {
+                val mergeResult = syncRepo.mergeAllConflictCopies()
+                val synced = syncRepo.sync()
+                val now = currentNow()
+                val notice = when {
+                    mergeResult.mergedFiles.isEmpty() -> "No conflict copies found."
+                    mergeResult.addedReminders == 1 ->
+                        "Merged 1 reminder and moved copy to Conflicts/."
+                    mergeResult.addedReminders > 1 ->
+                        "Merged ${mergeResult.addedReminders} reminders and moved copies to Conflicts/."
+                    else ->
+                        "Conflict copy moved to Conflicts/."
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        isMergingConflicts = false,
+                        reminders = synced.reminders,
+                        completed = synced.completed,
+                        now = now,
+                        dismissedConflictFiles = emptySet(),
+                        statusNotice = notice,
+                        errorMessage = null
+                    )
+                }
+                alertScheduler.reconcile(synced.reminders, now)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isMergingConflicts = false,
+                        errorMessage = e.message ?: "Could not merge conflict copy."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissConflictBanner() {
+        val currentNames = _uiState.value.syncState.conflictCopies.mapTo(mutableSetOf()) { it.fileName }
+        _uiState.update { state ->
+            state.copy(dismissedConflictFiles = state.dismissedConflictFiles + currentNames)
+        }
+    }
+
+    fun keepLocalOverIncompleteRemote() {
+        val syncRepo = syncingRepository ?: return
+        if (_uiState.value.isMergingConflicts) return
+        _uiState.update { it.copy(isMergingConflicts = true) }
+
+        viewModelScope.launch {
+            try {
+                val result = syncRepo.keepLocalOverIncompleteRemote()
+                val now = currentNow()
+                _uiState.update { state ->
+                    state.copy(
+                        isMergingConflicts = false,
+                        reminders = result.reminders,
+                        completed = result.completed,
+                        now = now,
+                        statusNotice = "Restored folder from this phone.",
+                        errorMessage = null
+                    )
+                }
+                alertScheduler.reconcile(result.reminders, now)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isMergingConflicts = false,
+                        errorMessage = e.message ?: "Could not restore folder from this phone."
+                    )
+                }
+            }
+        }
+    }
+
+    fun useIncompleteRemote() {
+        val syncRepo = syncingRepository ?: return
+        if (_uiState.value.isMergingConflicts) return
+        _uiState.update { it.copy(isMergingConflicts = true) }
+
+        viewModelScope.launch {
+            try {
+                val result = syncRepo.acceptIncompleteRemote()
+                val now = currentNow()
+                _uiState.update { state ->
+                    state.copy(
+                        isMergingConflicts = false,
+                        reminders = result.reminders,
+                        completed = result.completed,
+                        now = now,
+                        statusNotice = "Updated from folder. Previous copy backed up on this phone.",
+                        errorMessage = null
+                    )
+                }
+                alertScheduler.reconcile(result.reminders, now)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isMergingConflicts = false,
+                        errorMessage = e.message ?: "Could not use the folder’s copy."
+                    )
+                }
+            }
+        }
+    }
+
+    fun consumeStatusNotice() {
+        _uiState.update { it.copy(statusNotice = null) }
     }
 
     // MARK: - Navigation & UI State
@@ -572,9 +916,7 @@ class RemindersViewModel(
 
         viewModelScope.launch {
             try {
-                val result = repository.mutateReminder(current.id) { line ->
-                    line.settingSubtask(id = subtaskId, done = done)
-                }
+                val result = repository.setSubtask(id = current.id, subtaskId = subtaskId, done = done)
                 if (result != null) {
                     val now = currentNow()
                     _uiState.update { it.copy(reminders = result.reminders, now = now, errorMessage = null) }
@@ -669,9 +1011,7 @@ class RemindersViewModel(
                     refresh(userInitiated = false)
                 }
             } else if (current.repeatRule != null && current.dueDate != null) {
-                val mutated = repository.mutateReminder(current.id) { line ->
-                    line.advancedForCompletion(now = now, zone = zone)?.line
-                }
+                val mutated = repository.advanceRepeating(id = current.id, now = now, zone = zone)
                 _uiState.update { it.copy(completingIds = it.completingIds - current.id) }
                 if (mutated != null) {
                     val nextDue = ReminderTSVLine.parse(mutated.newLine)
@@ -941,7 +1281,10 @@ class RemindersViewModel(
             repository: ReminderRepository,
             settingsRepository: SettingsRepository,
             alertScheduler: AlertScheduler = NoOpAlertScheduler,
-            debugConfig: DebugLaunchConfig = DebugLaunchConfig.EMPTY
+            debugConfig: DebugLaunchConfig = DebugLaunchConfig.EMPTY,
+            syncWorkScheduler: SyncWorkScheduler = NoOpSyncWorkScheduler,
+            ensureBackendInitialized: (suspend () -> Unit)? = null,
+            directFolderConnector: ((File) -> Pair<FolderBackend, SyncFolderConfig>)? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -949,7 +1292,10 @@ class RemindersViewModel(
                     repository = repository,
                     settingsRepository = settingsRepository,
                     alertScheduler = alertScheduler,
-                    debugConfig = debugConfig
+                    debugConfig = debugConfig,
+                    syncWorkScheduler = syncWorkScheduler,
+                    ensureBackendInitialized = ensureBackendInitialized,
+                    directFolderConnector = directFolderConnector
                 ) as T
             }
         }

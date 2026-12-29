@@ -3,15 +3,19 @@ package me.thefeshin.reminders.data
 import me.thefeshin.reminders.core.CompletedEntry
 import me.thefeshin.reminders.core.Reminder
 import me.thefeshin.reminders.core.ReminderTSVLine
+import me.thefeshin.reminders.sync.SyncProviderKind
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
 
 /**
- * Describes the active storage backend for UI footers and future Phase 1d sync backends.
+ * Describes the active storage backend for UI footers and sync settings.
  */
 data class StorageDescriptor(
     val displayLabel: String,
-    val isLocal: Boolean
+    val isLocal: Boolean,
+    val providerKind: SyncProviderKind = if (isLocal) SyncProviderKind.LOCAL else SyncProviderKind.DEVICE_FOLDER,
+    val folderName: String? = null
 )
 
 data class RemovedReminderResult(
@@ -64,6 +68,7 @@ interface ReminderRepository {
 
     suspend fun loadReminders(): List<Reminder>
     suspend fun loadCompleted(): List<CompletedEntry>
+    suspend fun loadCachedReminders(): List<Reminder> = loadReminders()
 
     suspend fun addReminder(line: String): List<Reminder>
     suspend fun updateReminder(id: String, line: String): List<Reminder>
@@ -71,6 +76,12 @@ interface ReminderRepository {
         id: String,
         transform: (ReminderTSVLine) -> ReminderTSVLine?
     ): MutatedReminderResult?
+
+    suspend fun setSubtask(id: String, subtaskId: String, done: Boolean): MutatedReminderResult? =
+        mutateReminder(id) { it.settingSubtask(id = subtaskId, done = done) }
+
+    suspend fun advanceRepeating(id: String, now: Instant, zone: ZoneId): MutatedReminderResult? =
+        mutateReminder(id) { it.advancedForCompletion(now = now, zone = zone)?.line }
 
     suspend fun deleteReminder(id: String): RemovedReminderResult?
     suspend fun reinsertReminder(line: String, index: Int): List<Reminder>

@@ -25,10 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -61,6 +65,11 @@ import androidx.compose.ui.unit.sp
 import me.thefeshin.reminders.core.Reminder
 import me.thefeshin.reminders.model.ReminderFormat
 import me.thefeshin.reminders.model.ReminderSection
+import me.thefeshin.reminders.sync.ConflictCopy
+import me.thefeshin.reminders.sync.IncompleteRemoteCopy
+import me.thefeshin.reminders.sync.SyncProviderKind
+import me.thefeshin.reminders.sync.SyncState
+import me.thefeshin.reminders.sync.SyncStatus
 import me.thefeshin.reminders.ui.RemindersUiState
 import me.thefeshin.reminders.ui.components.ReminderRow
 import me.thefeshin.reminders.ui.theme.WrCard
@@ -84,6 +93,11 @@ fun RemindersListScreen(
     onDelete: (Reminder) -> Unit,
     modifier: Modifier = Modifier,
     onConsumeFocusReminder: () -> Unit = {},
+    onMergeConflicts: () -> Unit = {},
+    onDismissConflicts: () -> Unit = {},
+    onKeepLocalOverIncomplete: () -> Unit = {},
+    onUseIncompleteRemote: () -> Unit = {},
+    onRetrySync: () -> Unit = onRefresh,
     zone: ZoneId = ZoneId.systemDefault()
 ) {
     val colors = WrTheme.colors
@@ -207,6 +221,29 @@ fun RemindersListScreen(
                         )
                     }
 
+                    state.syncState.incompleteRemoteCopy?.let { incomplete ->
+                        item(key = "incomplete-remote-banner") {
+                            IncompleteRemoteBanner(
+                                incomplete = incomplete,
+                                isBusy = state.isMergingConflicts,
+                                onKeepLocal = onKeepLocalOverIncomplete,
+                                onUseFolder = onUseIncompleteRemote
+                            )
+                        }
+                    }
+
+                    val visibleConflicts = state.visibleConflictCopies
+                    if (visibleConflicts.isNotEmpty()) {
+                        item(key = "conflict-banner") {
+                            ConflictCopyBanner(
+                                copies = visibleConflicts,
+                                isMerging = state.isMergingConflicts,
+                                onMerge = onMergeConflicts,
+                                onDismiss = onDismissConflicts
+                            )
+                        }
+                    }
+
                     if (sections.isEmpty()) {
                         item(key = "empty-agenda") {
                             EmptyAgendaState(onNewReminder = onOpenNewComposer)
@@ -262,7 +299,12 @@ fun RemindersListScreen(
                     }
 
                     item(key = "storage-footer") {
-                        StorageFooter(label = state.storageDescriptor.displayLabel)
+                        StorageFooter(
+                            syncState = state.syncState,
+                            zone = zone,
+                            onRetrySync = onRetrySync,
+                            onOpenSettings = onOpenSettings
+                        )
                     }
                 }
             }
@@ -463,27 +505,416 @@ private fun CompletedEntryCard(
 }
 
 @Composable
-private fun StorageFooter(label: String) {
+private fun IncompleteRemoteBanner(
+    incomplete: IncompleteRemoteCopy,
+    isBusy: Boolean,
+    onKeepLocal: () -> Unit,
+    onUseFolder: () -> Unit
+) {
     val colors = WrTheme.colors
-    Row(
+    WrCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 28.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 10.dp, end = 10.dp, top = 16.dp),
+        shape = RoundedCornerShape(20.dp)
     ) {
-        Icon(
-            imageVector = Icons.Outlined.Smartphone,
-            contentDescription = null,
-            tint = colors.muted,
+        Column(
             modifier = Modifier
-                .padding(end = 6.dp)
-                .size(15.dp)
-        )
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            color = colors.muted
-        )
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = colors.overdue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "The folder’s copy looks incomplete",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.ink
+                )
+            }
+            Text(
+                text = "${incomplete.reason} Your reminders are safe on this phone.",
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = colors.muted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onUseFolder,
+                    enabled = !isBusy
+                ) {
+                    Text("Use the folder’s", color = colors.muted)
+                }
+                Button(
+                    onClick = onKeepLocal,
+                    enabled = !isBusy,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    )
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.onAccent
+                        )
+                    } else {
+                        Text(
+                            text = "Keep this phone’s",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConflictCopyBanner(
+    copies: List<ConflictCopy>,
+    isMerging: Boolean,
+    onMerge: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = WrTheme.colors
+    val namesPreview = when (copies.size) {
+        1 -> copies.first().fileName
+        else -> "${copies.first().fileName} (+${copies.size - 1} more)"
+    }
+    WrCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, top = 16.dp),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = colors.soon,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Another copy of your reminders was found",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.ink
+                )
+            }
+            Text(
+                text = "$namesPreview · Merge keeps extra reminders and moves the copy to Conflicts/.",
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = colors.muted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !isMerging
+                ) {
+                    Text("Later", color = colors.muted)
+                }
+                Button(
+                    onClick = onMerge,
+                    enabled = !isMerging,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    )
+                ) {
+                    if (isMerging) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.onAccent
+                        )
+                    } else {
+                        Text(
+                            text = "Merge",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageFooter(
+    syncState: SyncState,
+    zone: ZoneId,
+    onRetrySync: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = WrTheme.colors
+    val icon = when (syncState.providerKind) {
+        SyncProviderKind.LOCAL -> Icons.Outlined.Smartphone
+        SyncProviderKind.DEVICE_FOLDER -> Icons.Outlined.Folder
+        SyncProviderKind.ONEDRIVE, SyncProviderKind.GOOGLE_DRIVE -> Icons.Outlined.Cloud
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(top = 28.dp, bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (syncState.isLocal) {
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = colors.muted,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(15.dp)
+                )
+                Text(
+                    text = "Stored on this phone",
+                    fontSize = 13.sp,
+                    color = colors.muted
+                )
+            }
+        } else {
+            val folderName = syncState.folderName ?: "Folder"
+            when (val status = syncState.status) {
+                is SyncStatus.Synced -> {
+                    val timeText = ReminderFormat.clock(status.lastSyncedAt, zone)
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.muted,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = "Synced with “$folderName” · $timeText",
+                            fontSize = 13.sp,
+                            color = colors.muted
+                        )
+                    }
+                }
+
+                is SyncStatus.Syncing -> {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.muted,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = "Syncing with “$folderName”…",
+                            fontSize = 13.sp,
+                            color = colors.muted
+                        )
+                    }
+                }
+
+                is SyncStatus.PendingOffline -> {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.muted,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = "Synced with “$folderName”",
+                            fontSize = 13.sp,
+                            color = colors.muted
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = colors.soon,
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .size(14.dp)
+                        )
+                        Text(
+                            text = "Changes saved on this phone, waiting to sync",
+                            fontSize = 12.sp,
+                            color = colors.soon,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Text(
+                        text = "Retry",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onRetrySync)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                is SyncStatus.Offline -> {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.muted,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = "Synced with “$folderName”",
+                            fontSize = 13.sp,
+                            color = colors.muted
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = colors.soon,
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .size(14.dp)
+                        )
+                        Text(
+                            text = "Folder unavailable. Showing saved copy.",
+                            fontSize = 12.sp,
+                            color = colors.soon,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Text(
+                        text = "Retry",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onRetrySync)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                is SyncStatus.Error -> {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = colors.muted,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = "Synced with “$folderName”",
+                            fontSize = 13.sp,
+                            color = colors.muted
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = colors.overdue,
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .size(14.dp)
+                        )
+                        Text(
+                            text = status.message,
+                            fontSize = 12.sp,
+                            color = colors.overdue,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Text(
+                        text = if (status.isPermissionRevoked) "Reconnect" else "Retry",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = if (status.isPermissionRevoked) onOpenSettings else onRetrySync)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                SyncStatus.LocalOnly -> {
+                    Text(
+                        text = "Stored on this phone",
+                        fontSize = 13.sp,
+                        color = colors.muted
+                    )
+                }
+            }
+        }
     }
 }

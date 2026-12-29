@@ -23,6 +23,7 @@ import me.thefeshin.reminders.data.AppSettings
 import me.thefeshin.reminders.data.LocalReminderRepository
 import me.thefeshin.reminders.data.SettingsRepository
 import me.thefeshin.reminders.data.SwipeAction
+import me.thefeshin.reminders.sync.SyncFolderConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,6 +82,9 @@ class RemindersViewModelTest {
         }
         override suspend fun setNotificationsPrompted(prompted: Boolean) {
             state.update { it.copy(notificationsPrompted = prompted) }
+        }
+        override suspend fun setSyncFolder(config: SyncFolderConfig) {
+            state.update { it.copy(syncFolder = config) }
         }
     }
 
