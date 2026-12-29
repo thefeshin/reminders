@@ -1,5 +1,5 @@
 #!/bin/bash
-# <xbar.title>Work reminders</xbar.title>
+# <xbar.title>Reminders</xbar.title>
 # <xbar.desc>Work follow-ups kept out of Apple Reminders.</xbar.desc>
 # <swiftbar.hideAbout>true</swiftbar.hideAbout>
 # <swiftbar.hideRunInTerminal>true</swiftbar.hideRunInTerminal>
@@ -14,7 +14,7 @@
 # it is shown in a monospaced font and copied to the clipboard when clicked. Don't use "|" in
 # titles or details: SwiftBar reads it as the start of item parameters.
 # SwiftBar's own items (refresh, preferences, quit) are hidden; Option-click the bell for them.
-DATA_DIR="$HOME/.config/work-reminders"
+DATA_DIR="$HOME/.config/reminders"
 DATA="$DATA_DIR/reminders.tsv"
 NOTIFIED="$DATA_DIR/notified"
 SELF="$0"
@@ -108,7 +108,7 @@ upcoming=$(( total - due ))
 valid | awk -F'\t' -v now="$now" '$2 <= now { print $1 "\t" $3 }' |
   while IFS="$TAB" read -r id title; do
     if ! grep -qxF "$id" "$NOTIFIED"; then
-      notify "Work reminder" "$title" "Glass"
+      notify "Reminder" "$title" "Glass"
       echo "$id" >> "$NOTIFIED"
     fi
   done
@@ -121,7 +121,7 @@ else
 fi
 echo "---"
 
-echo "**Work reminders** | md=true size=13"
+echo "**Reminders** | md=true size=13"
 if [ "$total" -eq 0 ]; then
   echo "Nothing scheduled | size=11 color=$GRAY"
 elif [ "$due" -gt 0 ] && [ "$upcoming" -gt 0 ]; then

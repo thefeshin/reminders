@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "BB0000000000000000000006"
-               BuildableName = "WorkReminders.app"
-               BlueprintName = "WorkReminders"
-               ReferencedContainer = "container:WorkReminders.xcodeproj">
+               BuildableName = "Reminders.app"
+               BlueprintName = "Reminders"
+               ReferencedContainer = "container:Reminders.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -37,9 +37,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "BB0000000000000000000006"
-            BuildableName = "WorkReminders.app"
-            BlueprintName = "WorkReminders"
-            ReferencedContainer = "container:WorkReminders.xcodeproj">
+            BuildableName = "Reminders.app"
+            BlueprintName = "Reminders"
+            ReferencedContainer = "container:Reminders.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>

@@ -8,7 +8,7 @@
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>me.thefeshin.work-reminders.refresh</string>
+		<string>me.thefeshin.reminders.refresh</string>
 	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Reminders can ring like an alarm, even when your iPhone is on Silent or in a Focus.</string>

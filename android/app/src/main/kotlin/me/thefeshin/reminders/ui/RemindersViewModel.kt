@@ -199,7 +199,7 @@ class RemindersViewModel(
     private fun applyDebugSyncOverride(raw: SyncState): SyncState {
         val mode = debugConfig.simulateSyncFooter?.lowercase() ?: return raw
         val now = currentNow()
-        val folderName = raw.folderName ?: "WorkReminders"
+        val folderName = raw.folderName ?: "Reminders"
         return when (mode) {
             "synced" -> SyncState(
                 providerKind = SyncProviderKind.DEVICE_FOLDER,

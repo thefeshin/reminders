@@ -77,7 +77,7 @@ Risks and how we handle them:
 ## 4. Platform designs
 
 ### 4.1 Mac and iPhone changes
-- **Mac:** a **Sync folder** setting (Choose… / Reveal in Finder) replaces the hidden `~/.config/work-reminders` symlink. Today's resolved iCloud path stays the default, so nothing changes for the owner.
+- **Mac:** a **Sync folder** setting (Choose… / Reveal in Finder) replaces the hidden `~/.config/reminders` symlink. Today's resolved iCloud path stays the default, so nothing changes for the owner.
   - The iCloud download nudges only run when the folder is in iCloud.
   - OneDrive and Google Drive folders (`~/Library/CloudStorage`) rely on coordinated reads, which make the provider download the file.
   - The FSEvents watcher works there unchanged.

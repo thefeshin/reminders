@@ -57,7 +57,7 @@ data class AppSettings(
 
 /**
  * Region-aware weekend defaults and localized weekday formatting matching the iPhone's
- * `WeekendDays` helpers (`ios/WorkReminders/Shared/ReminderMeta.swift`).
+ * `WeekendDays` helpers (`ios/Reminders/Shared/ReminderMeta.swift`).
  */
 object WeekendLocaleHelper {
 

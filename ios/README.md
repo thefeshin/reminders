@@ -4,11 +4,11 @@ Native SwiftUI iOS companion app for viewing, editing, and getting notifications
 
 ## Building and Running in Xcode
 
-Open `ios/WorkReminders.xcodeproj` in Xcode.
+Open `ios/Reminders.xcodeproj` in Xcode.
 
 - **iOS Simulator:** pick any iPhone simulator destination and press **Run** (`⌘R`). No Apple Developer team is required for simulator builds.
 - **Physical iPhone:**
-  1. Select the `WorkReminders` target and open **Signing & Capabilities**.
+  1. Select the `Reminders` target and open **Signing & Capabilities**.
   2. Pick **your own Team** (`project.pbxproj` contains the author's `DEVELOPMENT_TEAM`, which will not sign for your account).
   3. Change the **Bundle Identifier** to one unique to your account if Xcode reports a signing conflict.
   4. Select your iPhone and press **Run** (`⌘R`).
@@ -17,8 +17,8 @@ Open `ios/WorkReminders.xcodeproj` in Xcode.
 
 ```sh
 xcodebuild \
-  -project WorkReminders.xcodeproj \
-  -scheme WorkReminders \
+  -project Reminders.xcodeproj \
+  -scheme Reminders \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -derivedDataPath ~/Library/Caches/reminders-iphone/build \
@@ -27,7 +27,7 @@ xcodebuild \
 
 xcrun devicectl device install app \
   --device <YOUR_DEVICE_UDID> \
-  ~/Library/Caches/reminders-iphone/build/Build/Products/Release-iphoneos/WorkReminders.app
+  ~/Library/Caches/reminders-iphone/build/Build/Products/Release-iphoneos/Reminders.app
 ```
 
 Installing over an existing build preserves your app data.

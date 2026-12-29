@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "work-reminders"
+rootProject.name = "reminders"
 
 include(":core")
 include(":app")

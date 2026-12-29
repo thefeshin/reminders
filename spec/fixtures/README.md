@@ -1,4 +1,4 @@
-# Work Reminders — Golden Fixtures
+# Reminders — Golden Fixtures
 
 Language-neutral, UTF-8 (no BOM, no comments) JSON test fixtures derived from [`docs/FORMAT.md`](../../docs/FORMAT.md). Every implementation (Swift, Kotlin, Blood) runs all files in this directory so all apps read and write byte-identical files.
 
@@ -114,7 +114,7 @@ Tests `mergeReminderTexts(folder:device:)`, `sameReminders(_:_:)`, and file-leve
 - `replace[]`: `{ name, text, id, line, expectedText }` (`expectedText` is `null` when not found)
 
 ### `notified.json`
-Tests Mac-only `notified` file matching, ownership, appending, and clearing (`NotifiedEntries` & `ReminderStore` in `WorkReminders.swift`). Other platforms keep per-device notified state locally and must neither read nor write `notified`.
+Tests Mac-only `notified` file matching, ownership, appending, and clearing (`NotifiedEntries` & `ReminderStore` in `Reminders.swift`). Other platforms keep per-device notified state locally and must neither read nor write `notified`.
 
 - `matches[]`: `{ name, fileText, id, due, expected }`
 - `belongsTo[]`: `{ name, line, id, expected }`

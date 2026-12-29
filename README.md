@@ -37,11 +37,11 @@ Requires macOS 14.4+ and Apple's Command Line Tools (`xcode-select --install`).
 sh install.sh
 ```
 
-This compiles `Work Reminders.app` into `~/Applications`, registers it to open at login, and launches it in the menu bar. Run `sh install.sh --uninstall` to remove it.
+This compiles our menu bar app as `Reminders.app` into `~/Applications`, registers it to open at login, and launches it in the menu bar. Run `sh install.sh --uninstall` to remove it.
 
 ### iPhone
 
-Open `ios/WorkReminders.xcodeproj` in Xcode, select your own signing team, and build to your iPhone or the simulator. See [ios/README.md](ios/README.md) for setup details and optional automatic 7-day renewal scripts for free Apple Personal Teams.
+Open `ios/Reminders.xcodeproj` in Xcode, select your own signing team, and build to your iPhone or the simulator. See [ios/README.md](ios/README.md) for setup details and optional automatic 7-day renewal scripts for free Apple Personal Teams.
 
 ## Privacy
 

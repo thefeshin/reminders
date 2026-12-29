@@ -1,6 +1,6 @@
-# Work Reminders — Shared Data Format Specification (v2)
+# Reminders — Shared Data Format Specification (v2)
 
-This document specifies the on-disk file formats, data codecs, repeat math, completion/merge semantics, and markdown block grammar used by Work Reminders. It is the language-neutral contract shared by all implementations (Swift on macOS/iOS, Kotlin on Android, Blood on Windows). All implementations **must** read and write byte-identical files and pass the golden fixtures in [`spec/fixtures/`](../spec/fixtures/README.md).
+This document specifies the on-disk file formats, data codecs, repeat math, completion/merge semantics, and markdown block grammar used by Reminders. It is the language-neutral contract shared by all implementations (Swift on macOS/iOS, Kotlin on Android, Blood on Windows). All implementations **must** read and write byte-identical files and pass the golden fixtures in [`spec/fixtures/`](../spec/fixtures/README.md).
 
 ### Changelog
 - **v2 (2026-12-29):** Resolved all open format questions (backward-compatible v2): normative UTF-8 BOM stripping and `\r\n`/`\r`/`\n` line splitting; strict Gregorian `yyyy-MM-dd HH:mm` due parsing (invalid/unpadded strings become never-due free text); empty due normalized to `"someday"`; optional `"weekend"` ISO weekday array on `unit:"weekday"` repeat rules (Gregorian calendar, locale-independent); normative DST gap/fold resolution; round-trip preservation of unknown top-level `meta` keys and 6th+ TSV columns; Mac `ReminderLine.make` strips `completedAt`; `MDParser` declared sole canonical parser with explicit HTTP(S) image URL validation and normative edge cases; `notified` declared Mac-only in the shared folder.
@@ -10,7 +10,7 @@ This document specifies the on-disk file formats, data codecs, repeat math, comp
 
 ## 1. Files & Container Rules
 
-*Swift references:* `ReminderFileStore` (`ios/WorkReminders/ReminderFileStore.swift`), `ReminderTSVLine.splitLines` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderParser.splitLines` (`ios/WorkReminders/ReminderCore.swift`), `CompletedLog.splitLines` (`ios/WorkReminders/Shared/CompletedLog.swift`), `ReminderStore` (`WorkReminders.swift`).
+*Swift references:* `ReminderFileStore` (`ios/Reminders/ReminderFileStore.swift`), `ReminderTSVLine.splitLines` (`ios/Reminders/Shared/ReminderTSV.swift`), `ReminderParser.splitLines` (`ios/Reminders/ReminderCore.swift`), `CompletedLog.splitLines` (`ios/Reminders/Shared/CompletedLog.swift`), `ReminderStore` (`Reminders.swift`).
 
 ### 1.1 Filenames
 All shared files live directly inside the user's configured sync/data folder:
@@ -59,7 +59,7 @@ All shared files live directly inside the user's configured sync/data folder:
 
 ## 2. Line Format v2
 
-*Swift references:* `ReminderTSVLine` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderLine` & `ReminderParser` (`ios/WorkReminders/ReminderCore.swift`), `ReminderLine` (`WorkReminders.swift`).
+*Swift references:* `ReminderTSVLine` (`ios/Reminders/Shared/ReminderTSV.swift`), `ReminderLine` & `ReminderParser` (`ios/Reminders/ReminderCore.swift`), `ReminderLine` (`Reminders.swift`).
 
 ### 2.1 Column Layout
 Fields are separated by a single ASCII horizontal tab (`\t`, `0x09`):
@@ -158,7 +158,7 @@ Mapping to v2:
 
 ## 3. Notes Codec (`NotesCodec`)
 
-*Swift references:* `NotesCodec` (`ios/WorkReminders/Shared/NotesCodec.swift`).
+*Swift references:* `NotesCodec` (`ios/Reminders/Shared/NotesCodec.swift`).
 
 Separator constant: `" ;; "` (ASCII space, semicolon, semicolon, space).
 
@@ -191,7 +191,7 @@ Separator constant: `" ;; "` (ASCII space, semicolon, semicolon, space).
 
 ## 4. Meta JSON (`ReminderMeta`)
 
-*Swift references:* `ReminderMeta`, `MetaJSONValue`, `WireMetaEncode`, `WireMetaDecode`, `LenientDecode`, `RepeatRule`, `Subtask` (`ios/WorkReminders/Shared/ReminderMeta.swift`).
+*Swift references:* `ReminderMeta`, `MetaJSONValue`, `WireMetaEncode`, `WireMetaDecode`, `LenientDecode`, `RepeatRule`, `Subtask` (`ios/Reminders/Shared/ReminderMeta.swift`).
 
 ### 4.1 Schema & Keys
 A `ReminderMeta` JSON object has three known optional keys plus any preserved unknown top-level keys:
@@ -248,7 +248,7 @@ Example with custom weekday weekend and an unknown future key:
 
 ## 5. Repeat Rules (`RepeatRule`)
 
-*Swift references:* `RepeatRule`, `WeekendDays` (`ios/WorkReminders/Shared/ReminderMeta.swift`).
+*Swift references:* `RepeatRule`, `WeekendDays` (`ios/Reminders/Shared/ReminderMeta.swift`).
 
 ### 5.1 Units & `every`
 Valid `unit` strings: `"day"`, `"week"`, `"month"`, `"year"`, `"weekday"`.
@@ -334,7 +334,7 @@ Map `(unit, every)` to `(component, multiplier)`:
 
 ## 6. Mark Done Semantics
 
-*Swift references:* `ReminderTSVLine.advancedForCompletion` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `CompletedLog.entry` (`ios/WorkReminders/Shared/CompletedLog.swift`), `ReminderFileStore.completeKeepingSync` (`ios/WorkReminders/ReminderFileStore.swift`), `ReminderStore.completeKeeping` (`WorkReminders.swift`).
+*Swift references:* `ReminderTSVLine.advancedForCompletion` (`ios/Reminders/Shared/ReminderTSV.swift`), `CompletedLog.entry` (`ios/Reminders/Shared/CompletedLog.swift`), `ReminderFileStore.completeKeepingSync` (`ios/Reminders/ReminderFileStore.swift`), `ReminderStore.completeKeeping` (`Reminders.swift`).
 
 Let `target` be the fresh `ReminderTSVLine` read from `reminders.tsv` for `id`, and `now` be the completion timestamp.
 
@@ -364,7 +364,7 @@ A reminder advances on completion **if and only if** `target.meta.repeatRule != 
 
 ## 7. Subtasks
 
-*Swift references:* `Subtask` (`ios/WorkReminders/Shared/ReminderMeta.swift`), `ReminderTSVLine.togglingSubtask` & `settingSubtask` (`ios/WorkReminders/Shared/ReminderTSV.swift`).
+*Swift references:* `Subtask` (`ios/Reminders/Shared/ReminderMeta.swift`), `ReminderTSVLine.togglingSubtask` & `settingSubtask` (`ios/Reminders/Shared/ReminderTSV.swift`).
 
 - **Structure:** Flat, **one level only** (no nested subtasks). Stored in order inside `meta.subtasks`. Each subtask has:
   - `id: String` (non-empty)
@@ -379,7 +379,7 @@ A reminder advances on completion **if and only if** `target.meta.repeatRule != 
 
 ## 8. Completed Log (`CompletedLog`)
 
-*Swift references:* `CompletedLog`, `CompletedEntry` (`ios/WorkReminders/Shared/CompletedLog.swift`).
+*Swift references:* `CompletedLog`, `CompletedEntry` (`ios/Reminders/Shared/CompletedLog.swift`).
 
 ### 8.1 Entry Format (`CompletedLog.entry(for:completedAt:)`)
 Uses the exact same TSV v2 line format as `reminders.tsv`, with `meta.completedAt` set to `formatDue(completedAt)` (`"yyyy-MM-dd HH:mm"`), `meta.repeatRule = nil`, and `meta.subtasks`, `meta.unknownFields`, and `extraColumns` copied verbatim. Because `completedAt` is non-empty, a completed line always has at least 5 tab-separated fields (with an empty 4th field `\t\t` if `notesField` is empty).
@@ -419,7 +419,7 @@ Computes the ordered union of non-empty lines, deduplicating by **exact line str
 
 ## 9. Active File Merge & Edit Helpers
 
-*Swift references:* `mergeReminderTexts`, `sameReminders`, `removeReminder`, `reinsert`, `appendReminder`, `replaceReminder`, `mutateReminderLine` (`ios/WorkReminders/ReminderCore.swift`).
+*Swift references:* `mergeReminderTexts`, `sameReminders`, `removeReminder`, `reinsert`, `appendReminder`, `replaceReminder`, `mutateReminderLine` (`ios/Reminders/ReminderCore.swift`).
 
 ### 9.1 `mergeReminderTexts(folder:device:) -> (text: String, addedFromDevice: Int)`
 Combines a folder copy (authoritative) and a device copy:
@@ -449,7 +449,7 @@ All operate on `ReminderParser.splitLines(text)` matching by `firstField(of: lin
 
 ## 10. `notified` File (Mac-only)
 
-*Swift references:* `NotifiedEntries`, `ReminderStore.parseNotified`, `appendNotified`, `clearNotified`, `mutate`, `update`, `delete`, `completeKeeping` (`WorkReminders.swift`).
+*Swift references:* `NotifiedEntries`, `ReminderStore.parseNotified`, `appendNotified`, `clearNotified`, `mutate`, `update`, `delete`, `completeKeeping` (`Reminders.swift`).
 
 > **Platform scope (normative):** `notified` in the shared folder is **Mac-only** state. Other platforms (iOS, Android, Windows) **must neither read nor write** the shared `notified` file; they keep their own per-device notified/scheduled alert state locally (for example, OS notification/alarm schedulers or a local app-private ledger).
 
@@ -479,7 +479,7 @@ A line belongs to `id` iff `line == id` **or** the substring before the first `"
 
 ## 11. Markdown Block Grammar (`MDParser`)
 
-*Swift references:* `MDParser`, `MDBlock`, `MDListKind`, `MDListItem`, `MDTable`, `MDAlignment` (`ios/WorkReminders/Shared/Markdown.swift`); inline rendering in `MDInlineFormatter` (`ios/WorkReminders/SharedUI/MarkdownNotesView.swift`).
+*Swift references:* `MDParser`, `MDBlock`, `MDListKind`, `MDListItem`, `MDTable`, `MDAlignment` (`ios/Reminders/Shared/Markdown.swift`); inline rendering in `MDInlineFormatter` (`ios/Reminders/SharedUI/MarkdownNotesView.swift`).
 
 `MDParser` is the **sole canonical** notes parser across all implementations. (Legacy `parseDetails` is not part of the shared format.) `MDParser` is a **block-only** parser: inline markdown (`**bold**`, `_italic_`, `` `code` ``, `[text](url)`, bare `http(s)://` auto-linking) is **not** parsed by `MDParser` — block text strings are kept raw and styled at UI render time (`MDInlineFormatter` using `AttributedString(markdown:options:)` with `.inlineOnlyPreservingWhitespace` plus bare HTTP(S) URL detection).
 
@@ -611,7 +611,7 @@ Each element of `list.items` (`MDListItem`) has shape:
 
 ## 12. Versioning & Forward Compatibility
 
-*Swift references:* `ReminderTSVLine` (`ios/WorkReminders/Shared/ReminderTSV.swift`), `ReminderMeta` (`ios/WorkReminders/Shared/ReminderMeta.swift`), `ReminderCore.swift`.
+*Swift references:* `ReminderTSVLine` (`ios/Reminders/Shared/ReminderTSV.swift`), `ReminderMeta` (`ios/Reminders/Shared/ReminderMeta.swift`), `ReminderCore.swift`.
 
 To allow older v2 apps to coexist safely with newer format versions (such as planned v3):
 1. **Untouched lines are never rewritten:** Targeted edits (`removeReminder`, `replaceReminder`, `mutateReminderLine`, `appendReminder`) only modify the target line and write every other line back verbatim.

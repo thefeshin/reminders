@@ -64,7 +64,10 @@ class AndroidSyncWorkScheduler(
 ) : SyncWorkScheduler {
 
     companion object {
-        const val PERIODIC_WORK_NAME = "work_reminders_periodic_sync"
+        const val PERIODIC_WORK_NAME = "reminders_periodic_sync"
+        // Legacy unique work name from v0.1.0; cancelled on schedule updates so upgraded
+        // installs do not keep a duplicate periodic worker alongside the new one.
+        internal const val LEGACY_PERIODIC_WORK_NAME = "work_reminders_periodic_sync"
         const val PERIODIC_INTERVAL_MINUTES = 15L
 
         internal fun buildPeriodicRequest(providerKind: SyncProviderKind): PeriodicWorkRequest {
@@ -83,6 +86,7 @@ class AndroidSyncWorkScheduler(
 
     override fun updateSchedule(providerKind: SyncProviderKind) {
         val workManager = WorkManager.getInstance(context.applicationContext)
+        workManager.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
         if (providerKind == SyncProviderKind.LOCAL) {
             workManager.cancelUniqueWork(PERIODIC_WORK_NAME)
             return

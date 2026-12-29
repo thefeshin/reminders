@@ -4,7 +4,7 @@ import UserNotifications
 
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = NotificationManager()
-    static let refreshTaskIdentifier = "me.thefeshin.work-reminders.refresh"
+    static let refreshTaskIdentifier = "me.thefeshin.reminders.refresh"
     private static let identifierPrefix = "wr-"
     private static let testNotificationIdentifier = "test-wr-alert"
     private static let profileUserInfoKey = "alertProfile"

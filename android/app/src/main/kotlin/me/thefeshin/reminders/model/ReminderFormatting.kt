@@ -136,7 +136,7 @@ fun Reminder.isWithin24Hours(now: Instant): Boolean {
 }
 
 /**
- * Date/time and agenda copy formatters matching iPhone's `Format` (`ios/WorkReminders/ReminderCore.swift`).
+ * Date/time and agenda copy formatters matching iPhone's `Format` (`ios/Reminders/ReminderCore.swift`).
  */
 object ReminderFormat {
     private val clock24 = DateTimeFormatter.ofPattern("HH:mm", Locale.US)

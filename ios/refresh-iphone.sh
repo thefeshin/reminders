@@ -5,8 +5,8 @@ set -eu
 # Configuration
 # -----------------------------------------------------------------------------
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-PROJECT="$SCRIPT_DIR/WorkReminders.xcodeproj"
-SCHEME="WorkReminders"
+PROJECT="$SCRIPT_DIR/Reminders.xcodeproj"
+SCHEME="Reminders"
 LOCAL_ENV="$SCRIPT_DIR/local.env"
 LOCAL_ENV_EXAMPLE="$SCRIPT_DIR/local.env.example"
 
@@ -15,7 +15,7 @@ if [ -f "$LOCAL_ENV" ]; then
   . "$LOCAL_ENV"
 fi
 
-BUNDLE_ID=${BUNDLE_ID:-me.thefeshin.work-reminders}
+BUNDLE_ID=${BUNDLE_ID:-me.thefeshin.reminders}
 TEAM=${APPLE_TEAM_ID:-}
 UDID=${DEVICE_UDID:-}
 AGENT_LABEL=${AGENT_LABEL:-me.thefeshin.reminders-iphone-refresh}
@@ -38,7 +38,7 @@ LOG="$HOME/Library/Logs/reminders-iphone-refresh.log"
 
 APP_ID="$TEAM.$BUNDLE_ID"
 PROFILES_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
-APP_PATH="$DERIVED/Build/Products/Release-iphoneos/WorkReminders.app"
+APP_PATH="$DERIVED/Build/Products/Release-iphoneos/Reminders.app"
 EMBEDDED_PROFILE="$APP_PATH/embedded.mobileprovision"
 LOCK_DIR="$STATE/lock"
 EXPIRY_FILE="$STATE/expiry"

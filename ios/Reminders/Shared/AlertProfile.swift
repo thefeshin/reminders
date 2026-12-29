@@ -139,7 +139,7 @@ enum AlarmIdentifier {
     }
 
     static func uuid(forKey key: String) -> UUID {
-        let namespaced = "me.thefeshin.work-reminders.alarm\0" + key
+        let namespaced = "me.thefeshin.reminders.alarm\0" + key
         let digest = SHA256.hash(data: Data(namespaced.utf8))
         var bytes = Array(digest.prefix(16))
         // RFC 4122 version 5 / variant 1 bits for a valid canonical UUID.

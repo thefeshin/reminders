@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct WorkRemindersApp: App {
+struct RemindersApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model: RemindersViewModel
     @StateObject private var settings: AppSettings

@@ -64,7 +64,7 @@ import me.thefeshin.reminders.ui.theme.WrTheme
 
 /**
  * Renders decoded markdown notes parsed by `:core`'s [MDParser] into native Compose views,
- * matching `ios/WorkReminders/SharedUI/MarkdownNotesView.swift`.
+ * matching `ios/Reminders/SharedUI/MarkdownNotesView.swift`.
  */
 @Composable
 fun MarkdownNotesView(

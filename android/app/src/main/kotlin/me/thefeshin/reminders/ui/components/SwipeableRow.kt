@@ -144,7 +144,7 @@ data class SwipeRowAction(
 }
 
 /**
- * Custom directional-locked swipe row matching `ios/WorkReminders/SwipeableRow.swift`.
+ * Custom directional-locked swipe row matching `ios/Reminders/SwipeableRow.swift`.
  *
  * The horizontal swipe gesture is attached ONLY to the header container (not the expanded
  * markdown/code/table body) and yields immediately to vertical drags so it never fights

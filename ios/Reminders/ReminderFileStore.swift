@@ -312,10 +312,10 @@ final class ReminderFileStore: @unchecked Sendable {
     private static func writeTimeoutMessage(for fileName: String, provider: SyncProvider) -> String {
         "\(provider.cloudStatusSubject) didn't respond in time while saving \(fileName). Check your connection and try again."
     }
-    private static let syncLogger = Logger(subsystem: "me.thefeshin.work-reminders", category: "sync")
+    private static let syncLogger = Logger(subsystem: "me.thefeshin.reminders", category: "sync")
 
     private let defaults: UserDefaults
-    private let ioQueue = DispatchQueue(label: "me.thefeshin.work-reminders.file-io", qos: .userInitiated)
+    private let ioQueue = DispatchQueue(label: "me.thefeshin.reminders.file-io", qos: .userInitiated)
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

@@ -16,7 +16,7 @@ object SwipePhysics {
     const val HORIZONTAL_LOCK_RATIO: Double = 1.5
 
     /**
-     * Pure decision function matching `ios/WorkReminders/Shared/SwipeAction.swift`.
+     * Pure decision function matching `ios/Reminders/Shared/SwipeAction.swift`.
      * All quantities are in density-independent pixels (dp) / dp per second.
      */
     fun swipeOutcome(

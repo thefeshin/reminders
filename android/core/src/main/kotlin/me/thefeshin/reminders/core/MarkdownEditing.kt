@@ -3,7 +3,7 @@ package me.thefeshin.reminders.core
 /**
  * Formatting actions supported by the markdown notes toolbar.
  *
- * Ported from `ios/WorkReminders/Shared/MarkdownEditing.swift`.
+ * Ported from `ios/Reminders/Shared/MarkdownEditing.swift`.
  */
 public enum class MarkdownEditAction {
     BOLD,

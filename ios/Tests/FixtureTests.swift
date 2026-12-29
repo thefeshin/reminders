@@ -481,10 +481,10 @@ private struct MarkdownFixtureFile: Decodable {
 
 // MARK: - Notified Reference Mirror
 // `NotifiedEntries` and `ReminderStore.{parseNotified,appendNotified,clearNotified}`
-// currently live in `WorkReminders.swift` (the Mac AppKit app, not compiled into
+// currently live in `Reminders.swift` (the Mac AppKit app, not compiled into
 // `coretests`). Mirroring their exact logic here lets `coretests` validate every
-// case in `notified.json` without touching `WorkReminders.swift` or duplicating
-// symbols under `ios/WorkReminders/Shared/`.
+// case in `notified.json` without touching `Reminders.swift` or duplicating
+// symbols under `ios/Reminders/Shared/`.
 
 private enum NotifiedSpecMirror {
     static func key(id: String, dueRaw: String) -> String {

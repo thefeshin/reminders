@@ -1,7 +1,7 @@
-// Work Reminders: work follow-ups in the menu bar.
+// Reminders: a private, file-based reminders menu bar app.
 //
-// Reads tab-separated reminders from $WORK_REMINDERS_DIR (default
-// ~/.config/work-reminders), posts a notification once when each comes due, and
+// Reads tab-separated reminders from $REMINDERS_DIR (default
+// ~/.config/reminders), posts a notification once when each comes due, and
 // shows due and upcoming items in a Liquid Glass menu bar panel with inline
 // expandable reminder cards, click-to-copy commands, and live updates.
 //
@@ -16,7 +16,7 @@ import os
 import SwiftUI
 import UserNotifications
 
-private let bundleID = "dev.ai-sub.work-reminders"
+private let bundleID = "dev.ai-sub.reminders"
 private let pollEvery: TimeInterval = 30
 private let panelWidth: CGFloat = 360
 private let panelCornerRadius: CGFloat = 18
@@ -88,7 +88,7 @@ struct ResolvedSyncFolder: Equatable {
 
 enum SyncFolderResolver {
     static func defaultDirectoryURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appendingPathComponent(".config/work-reminders", isDirectory: true)
+        home.appendingPathComponent(".config/reminders", isDirectory: true)
     }
 
     static func resolve(
@@ -918,7 +918,7 @@ final class ReminderStore {
     ) {
         let resolved = SyncFolderResolver.resolve(
             explicitURL: directoryURL,
-            environmentPath: environment["WORK_REMINDERS_DIR"],
+            environmentPath: environment["REMINDERS_DIR"],
             savedPath: defaults.string(forKey: MacSettingsKeys.syncFolderPath),
             home: homeDirectory
         )
@@ -3443,8 +3443,8 @@ private struct PanelFooterView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help("Quit Work Reminders")
-            .accessibilityLabel("Quit Work Reminders")
+            .help("Quit Reminders")
+            .accessibilityLabel("Quit Reminders")
             .keyboardShortcut("q")
             .onHover { quitHovered = $0 }
             .pointingHandCursor(true)
@@ -6182,7 +6182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.toolTip = "Work reminders"
+            button.toolTip = "Reminders"
             button.target = self
             button.action = #selector(togglePanel)
             button.sendAction(on: [.leftMouseDown, .rightMouseDown])
@@ -6562,7 +6562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func updateStatusButtonTooltip() {
-        let tip = "Work reminders — \(model.cloudStatus.shortLabel(for: model.syncProvider))"
+        let tip = "Reminders — \(model.cloudStatus.shortLabel(for: model.syncProvider))"
         if statusItem?.button?.toolTip != tip {
             statusItem?.button?.toolTip = tip
         }
@@ -6615,17 +6615,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func notify(_ reminder: Reminder) {
         postNotification(
-            identifier: "work-reminder-\(reminder.id)-\(UUID().uuidString)",
-            title: "Work reminder",
+            identifier: "reminder-\(reminder.id)-\(UUID().uuidString)",
+            title: "Reminder",
             body: reminder.title
         )
     }
 
     private func sendTestAlert() {
         postNotification(
-            identifier: "work-reminder-test-\(UUID().uuidString)",
-            title: "Work reminder",
-            body: "Test alert from Work Reminders"
+            identifier: "reminder-test-\(UUID().uuidString)",
+            title: "Reminder",
+            body: "Test alert from Reminders"
         )
     }
 
@@ -6734,7 +6734,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 attributes: [.font: font, .foregroundColor: NSColor.wrOverdueNS]
             )
         } else {
-            let image = NSImage(systemSymbolName: "bell", accessibilityDescription: "Work reminders")
+            let image = NSImage(systemSymbolName: "bell", accessibilityDescription: "Reminders")
             image?.isTemplate = true
             button.image = image
             button.imagePosition = .imageOnly
@@ -7298,7 +7298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 localPath: model.remindersDisplayPath,
                 provider: activeProvider
             )
-            let expectedMenuTip = "Work reminders — \(model.cloudStatus.shortLabel(for: activeProvider))"
+            let expectedMenuTip = "Reminders — \(model.cloudStatus.shortLabel(for: activeProvider))"
             let actualMenuTip = statusItem.button?.toolTip ?? ""
             let menuTipOK = (actualMenuTip == expectedMenuTip)
             print("=== CLOUD STATUS (\(activeStateName)) ===")
@@ -7329,7 +7329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     localPath: model.remindersDisplayPath,
                     provider: activeProvider
                 )
-                print("  [\(name)] symbol=\(state.symbolName(for: activeProvider)) menu=\"Work reminders — \(state.shortLabel(for: activeProvider))\"")
+                print("  [\(name)] symbol=\(state.symbolName(for: activeProvider)) menu=\"Reminders — \(state.shortLabel(for: activeProvider))\"")
                 for line in lines {
                     print("    \(line)")
                 }
@@ -7424,11 +7424,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             snapshotTaken = true
             // The scenarios rewrite reminders.tsv; never let them run against the real
             // (iCloud) data folder.
-            let testDir = ProcessInfo.processInfo.environment["WORK_REMINDERS_DIR"] ?? ""
+            let testDir = ProcessInfo.processInfo.environment["REMINDERS_DIR"] ?? ""
             let realDir = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".config/work-reminders").resolvingSymlinksInPath().path
+                .appendingPathComponent(".config/reminders").resolvingSymlinksInPath().path
             if testDir.isEmpty || URL(fileURLWithPath: testDir).resolvingSymlinksInPath().path == realDir {
-                print("SNAPSHOT refused: set WORK_REMINDERS_DIR to a temporary test folder")
+                print("SNAPSHOT refused: set REMINDERS_DIR to a temporary test folder")
                 exit(2)
             }
             let dir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] ?? "/tmp"
@@ -7939,8 +7939,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                             let savedFullPath = self.model.syncFolderFullPath
                                             let savedHasCustom = self.model.hasCustomSyncFolder
                                             self.model.syncProvider = .oneDrive
-                                            self.model.syncFolderDisplayPath = "~/Library/CloudStorage/OneDrive-Personal/Work Reminders"
-                                            self.model.syncFolderFullPath = "/Users/example/Library/CloudStorage/OneDrive-Personal/Work Reminders"
+                                            self.model.syncFolderDisplayPath = "~/Library/CloudStorage/OneDrive-Personal/Reminders"
+                                            self.model.syncFolderFullPath = "/Users/example/Library/CloudStorage/OneDrive-Personal/Reminders"
                                             self.model.hasCustomSyncFolder = true
                                             NSApp.appearance = light
                                             self.panel?.appearance = light
@@ -8023,7 +8023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // 1. Open composer, fill title, notes (with backtick command) & preset, then save
             model.openNewComposer()
             model.composer?.title = "Verify macOS inline composer"
-            model.composer?.notes = "Check staging logs\n`tail -f /tmp/work-reminders.log`"
+            model.composer?.notes = "Check staging logs\n`tail -f /tmp/reminders.log`"
             model.composer?.whenOption = .tomorrow
 
             Self.after(0.6) {
@@ -8038,7 +8038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     let addedModelItem = self.model.reminders.first { $0.title == "Verify macOS inline composer" }
                     let addedID = addedModelItem?.id ?? ""
                     let addedLineIndex = linesAfterAdd.firstIndex { ReminderStore.firstField(of: $0) == addedID }
-                    let expectedDetails = "Check staging logs ;; `tail -f /tmp/work-reminders.log`"
+                    let expectedDetails = "Check staging logs ;; `tail -f /tmp/reminders.log`"
                     let lineMatches = addedLineIndex.map { linesAfterAdd[$0] == "\(addedID)\t\(expectedDueAfterAdd)\tVerify macOS inline composer\t\(expectedDetails)" } ?? false
 
                     assertCheck(!self.model.isComposing, "scripted-add: returned to list mode")
@@ -8307,7 +8307,7 @@ private func stMakeDate(_ raw: String) throws -> Date {
 
 private func withTempDir(_ body: (URL) throws -> Void) throws {
     let dir = FileManager.default.temporaryDirectory
-        .appendingPathComponent("work-reminders-selftest-\(UUID().uuidString)", isDirectory: true)
+        .appendingPathComponent("reminders-selftest-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     try body(dir)
@@ -9516,12 +9516,12 @@ private func testSyncFolderResolutionPriority() throws {
     )
     try stExpectEqual(
         r4,
-        ResolvedSyncFolder(url: URL(fileURLWithPath: "/Users/alice/.config/work-reminders", isDirectory: true), source: .defaultPath),
+        ResolvedSyncFolder(url: URL(fileURLWithPath: "/Users/alice/.config/reminders", isDirectory: true), source: .defaultPath),
         "default path when nothing configured"
     )
 
     // 5. ReminderStore uses isolated UserDefaults & environment according to priority
-    let suiteName = "dev.ai-sub.work-reminders.selftest.\(UUID().uuidString)"
+    let suiteName = "dev.ai-sub.reminders.selftest.\(UUID().uuidString)"
     let defaults = try stExpectUnwrap(UserDefaults(suiteName: suiteName), "isolated UserDefaults suite")
     defer { defaults.removePersistentDomain(forName: suiteName) }
 
@@ -9532,7 +9532,7 @@ private func testSyncFolderResolutionPriority() throws {
 
     let fromEnv = ReminderStore(
         directoryURL: nil,
-        environment: ["WORK_REMINDERS_DIR": "/tmp/from-env"],
+        environment: ["REMINDERS_DIR": "/tmp/from-env"],
         defaults: defaults,
         homeDirectory: fakeHome
     )
@@ -9542,7 +9542,7 @@ private func testSyncFolderResolutionPriority() throws {
     defaults.removeObject(forKey: MacSettingsKeys.syncFolderPath)
     let fromDefault = ReminderStore(directoryURL: nil, environment: [:], defaults: defaults, homeDirectory: fakeHome)
     try stExpectEqual(fromDefault.source, .defaultPath, "default used when no saved setting")
-    try stExpectEqual(fromDefault.directoryURL.path, "/Users/alice/.config/work-reminders")
+    try stExpectEqual(fromDefault.directoryURL.path, "/Users/alice/.config/reminders")
 }
 
 private func testSyncFolderSwitchRules() throws {
@@ -9906,7 +9906,7 @@ private func runSelfTests() {
 #endif
 
 @main
-enum WorkRemindersApp {
+enum RemindersApp {
     static func main() {
         #if SELFTEST
             runSelfTests()

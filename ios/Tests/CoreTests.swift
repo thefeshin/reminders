@@ -2229,7 +2229,7 @@ private func testSyncProviderDetect() throws {
         "Mac iCloud Drive root with trailing slash"
     )
     try expectEqual(
-        SyncProvider.detect(path: "/Users/alice/Library/CloudStorage/OneDrive-Personal/Work Reminders", home: macHome),
+        SyncProvider.detect(path: "/Users/alice/Library/CloudStorage/OneDrive-Personal/Reminders", home: macHome),
         .oneDrive,
         "Mac OneDrive personal"
     )
@@ -2281,12 +2281,12 @@ private func testSyncProviderDetect() throws {
         "unknown CloudStorage mount does not match nested subfolder name"
     )
     try expectEqual(
-        SyncProvider.detect(path: "/Users/alice/.config/work-reminders", home: macHome),
+        SyncProvider.detect(path: "/Users/alice/.config/reminders", home: macHome),
         .local,
         "default hidden local dir"
     )
     try expectEqual(
-        SyncProvider.detect(path: "/tmp/work-reminders", home: macHome),
+        SyncProvider.detect(path: "/tmp/reminders", home: macHome),
         .local,
         "tmp dir"
     )

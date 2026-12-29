@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Reproducible tone generator for Work Reminders Android.
+Reproducible tone generator for Reminders Android.
 
-Ports the synthesis parameters from `ios/WorkReminders/Shared/ToneSynth.swift`
+Ports the synthesis parameters from `ios/Reminders/Shared/ToneSynth.swift`
 and pre-renders 44.1 kHz 16-bit mono PCM WAV files into
 `android/app/src/main/res/raw/wr_<tone>.wav`.
 
